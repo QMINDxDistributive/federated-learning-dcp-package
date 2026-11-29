@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Owner | Theo, TODO: second team member (OQ1) |
-| Status | Draft |
-| Last updated | 2026-11-23 |
+| Status | In Review |
+| Last updated | 2026-11-29 |
 | Related | [summary.md](summary.md), [implementation-plan.md](implementation-plan.md), [shared test plan](../shared/test-plan.md) |
 
 > This plan lists only tests of logistic regression's maths, payloads, and settings. Tests of
@@ -127,8 +127,9 @@ Use a local runner that can drop a chosen site in a chosen round.
 
 | ID | Method | Description | Req | Expected |
 |---|---|---|---|---|
-| LR-P1 | FedAvg | One of 4 sites missing in round 2 only | R8 | Completes. Round 2 averages 3 sites. Participation recorded |
-| LR-P2 | FedAvg | One site missing for every round | R8 | Completes. Result equals training on 3 sites |
+| LR-P1 | FedAvg | One of 4 sites missing in round 2 only; 'minParticipants: 3' | R8 | Completes. Round 2 averages 3 sites. Participation recorded |
+| LR-P2a | FedAvg | One of 4 sites absent from round 0 and all subsequent rounds; `minParticipants: 3` | R8 | Proposed: completes if partial participation is supported in round 0. Compare against a 3-site reference run with equivalent global settings |
+| LR-P2b | FedAvg | All 4 sites participate in round 0, but one site is absent from all subsequent rounds; `minParticipants: 3` | R8 | Proposed: completes. Compare against a reference calculation accounting for retained round 0 statistics and global class weights |
 | LR-P3 | Newton | One site missing in round 2, returns after a retry | R8 | Result identical to a run with no dropout |
 | LR-P4 | Newton | One site missing in round 2 after all retries, `minParticipants` = 3 | R8 | Completes. Round 2 marked `partial`. Final gap to pooled reported |
 | LR-P6 | Both | Site returns a result of the wrong length for its method, or a changed n_k | R8 | Treated as a failed site, logged. (NaN is [S-P2](../shared/test-plan.md#partial-participation-tests)) |
@@ -158,7 +159,7 @@ Baseline: centralized logistic regression on the pooled data with the same λ (s
 | LR-Q5 | Both | Diabetes 130 split by admission source: AUC and log loss per site and overall, with 95% bootstrap intervals | R1 | Reported. Federated AUC not below best single-site model |
 | LR-Q6 | Both | Rounds to converge for each method on each dataset | R1 | Reported. Checks [0002](../decisions/0002-newton-default-method.md) |
 | LR-Q7 | Both | Compare against the FLamby published Fed-Heart-Disease result | R1 | Within the FLamby reported range. TODO: record the exact figure and metric |
-| LR-Q8 | Both | NHANES split by survey cycle (rare outcome), with and without `classWeight: "balanced"` | R1 | Reported: AUC, positive-class recall, per-cycle metrics |
+| LR-Q8 | Both | NHANES split by survey cycle (rare outcome), with and without `classWeight: "balanced"` | R1 | Reported: AUC, positive-class recall, precision, specificity, Brier score and per-cycle metrics |
 | LR-Q9 | Both | Zenodo RA remission, 1 site vs 2 sites | R1 | Runs end to end. Newton 2-site result equals the 1-site result within 1e-6 |
 | LR-Q10 | Both | PsA Lipidomics batch split with `siteSizeCheck: "warn"` | R1 | Reported: rounds, payload size and time per round for each method |
 
@@ -216,7 +217,7 @@ Result schema, and the inline-mode search for row values, are
 - [ ] LR-H1: Synthetic 4-site split with one feature converted from mg/dL to mmol/L (÷ 38.67) at one site: round 0 warns, naming that site, the feature, and both means. Training still runs
 - [ ] LR-H2: IID synthetic split: no site shift warnings
 - [ ] LR-H3: A feature that is constant at one site (e.g. all 0) is flagged at that site
-- [ ] LR-H4: `siteShiftWarning: null` turns the check off; the exported model's `training.warnings` is empty
+- [ ] LR-H4: `siteShiftWarning: null` turns the site shift check off; the exported model's `training.warnings` contains no site shift warnings
 - [ ] LR-H5: Warnings raised in round 0 appear in the exported model's `training.warnings`
 - [ ] LR-H6: Fed-Heart-Disease (4 natural sites): record which warnings fire, if any. Informational, used to tune the default threshold
 
