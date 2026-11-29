@@ -8,6 +8,9 @@
 | Owners | Theo, Nate |
 | Affects | [shared summary](../shared/summary.md) R6, R7; [shared implementation plan](../shared/implementation-plan.md#data-flow) (data source boundary and modes); [logistic regression plan](../logistic-regression/implementation-plan.md#data-flow); [random forest plan](../random-forest/implementation-plan.md#jobs-and-slice-contents); OQ12 |
 
+> [Decision 0007](0007-require-site-local-training-data.md) proposes replacing this package scope.
+> The inline path remains historical evidence for the public-sample diagnostic.
+
 ## Context
 
 The project outline requires that no training data is transmitted via DCP (R6) and that

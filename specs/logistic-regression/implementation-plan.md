@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Theo, TODO: second team member (OQ1) |
 | Status | Draft |
-| Last updated | 2026-11-23 |
+| Last updated | 2026-11-29 |
 | Related | [summary.md](summary.md), [test-plan.md](test-plan.md), [shared implementation plan](../shared/implementation-plan.md) |
 
 > This plan covers only what is specific to logistic regression: the maths, the hyperparameters,
@@ -28,11 +28,11 @@
 | X_k | Site k's feature matrix, n_k × d, standardized, with a leading column of 1s if `fitIntercept` |
 | y_k | Site k's labels, 0 or 1 |
 | N | Total rows across participating sites, Σ n_k |
-| β | Coefficient vector of length d (index 0 is the intercept) |
+| β | Coefficient vector of length d (index 0 is the intercept if `fitIntercept` is true) |
 | σ(z) | Sigmoid, 1 / (1 + e^(−z)) |
 | p_k | σ(X_k β), predicted probabilities at site k |
 | λ | `l2`, the L2 penalty strength |
-| D | Diagonal d × d matrix with D_00 = 0 (intercept not penalized) and 1 elsewhere |
+| D | Diagonal d × d matrix. All entries are 1, except D_00 = 0 when `fitIntercept` is true |
 | c_i | Class weight of row i's label (1 unless `classWeight` is set) |
 
 **Objective** (the same for both methods, so their results can be compared):
@@ -68,15 +68,15 @@ user machine (coordinator)                         each site's worker
 train(hyperparameters)
  ├─ validate hyperparameters (before any job)
  ├─ round 0: stats job ───────────────────────────▶ siteStats(X, y)
- │           ◀──────────────────── n_k, Σx, Σx², class counts, feature names
+ │           ◀──────────────────── n_k, mean, M2, class counts, feature names
  ├─ compute μ, σ, N, class weights; check site sizes; validate sites agree
  └─ loop t = 1..maxRounds
      ├─ round t job (β_t) ────────────────────────▶ newtonSiteStep or fedavgSiteStep
      │           ◀──────────────────── per-method result (see below)
-     ├─ newtonUpdate or fedavgUpdate → β_{t+1}
+     ├─ evaluate β_t and try next update
      ├─ checkpoint
      └─ stop if converged
- └─ unstandardize β → export model
+ └─ evaluate any outstanding final candidate → unstandardize and export
 ```
 
 ## Modules and responsibilities
@@ -98,59 +98,47 @@ with the local runner.
 
 ## Data flow
 
-Per round, what moves:
+Track payloads below use the [shared result identity](../shared/implementation-plan.md#discrete-jobs).
+The worker reads its site's pinned rows over loopback. The result contains only aggregates.
 
 | Direction | Newton-style | FedAvg |
 |---|---|---|
-| Coordinator → site | β_t, round number, μ, σ, class weights, method hyperparameters | β_t, N, round number, μ, σ, class weights, method hyperparameters |
-| Site → coordinator | g_k (d numbers), H_k (d(d+1)/2 numbers, upper triangle), n_k, loss_k | β_k (d numbers), n_k, loss_k |
-| Round 0, site → coordinator | n_k, per-feature Σx and Σx², count of each class, feature names | same |
+| Coordinator → site | β, μ, σ, class weights, fit-intercept option | β, N, μ, σ, class weights, method settings |
+| Site → coordinator | g_k (d numbers), H_k (d(d+1)/2 numbers, upper triangle), n_k and loss_k | β_k (d numbers), n_k and loss_k |
+| Final evaluation, site → coordinator | Same payload as a Newton round | n_k and loss_k at the exported candidate; skip local updates |
+| Round 0, site → coordinator | n_k, per-feature mean and centered sum of squares M2, class counts, ordered feature names | same |
 
-No row-level data appears in any site result. Every site result is an aggregate over all
-n_k rows. The shared [data-locality tests](../shared/test-plan.md#data-locality-checks) check this (R6).
-Where a site gets its rows from (inline or remote) is the shared
-[data source boundary](../shared/implementation-plan.md#data-flow); this track never sees the difference.
+The strict result payload keys are `{ n, mean, m2, classCounts, featureNames }` for stats,
+`{ n, gradient, hessian, loss }` for Newton updates and evaluations, `{ n, beta, loss }` for
+FedAvg updates, and `{ n, loss }` for FedAvg final evaluation. The `hessian` array uses
+row-major upper-triangle order. An `evaluate` job uses the resolved method for dispatch.
+`loss` is the site data loss, summed and class-weighted. Only the coordinator adds L2.
 
 ## Jobs and slice contents
 
-Jobs follow the [shared job design](../shared/implementation-plan.md#discrete-jobs): one job per site
-per round, deployed together, each attached to that site's compute group. This is what
-logistic regression puts in them:
-
-| Item | Value |
-|---|---|
-| Work function | One function. `stage` argument selects `stats`, `newton` or `fedavg` |
-| Slice arguments | `{ stage, round, beta, hyperparameters, N, mean, std, classWeights }` |
-| Slice result | The per-method result in [Data flow](#data-flow), plain JSON numbers |
-| Jobs per training run | K × (1 stats round + rounds run + retries) |
-| Expected run length | Newton about 5 to 10 rounds; FedAvg about 10 to 50 rounds (research estimates) |
-
-Alex's order of work (work function, then aggregation, then the loop) is followed by the
-[work breakdown](#work-breakdown).
+The [shared job design](../shared/implementation-plan.md#discrete-jobs) dispatches one job
+per targeted site. The stage identifies round 0 (`stats`), a Newton or FedAvg update round
+(`newton` or `fedavg`), or a final evaluation (`evaluate`). A full run has a stats round,
+up to `maxRounds` update rounds, and at most one evaluation-only round, plus retries.
 
 ## Federated standardization (round 0)
 
-**Agreed.** Gradient methods and the L2 penalty both depend on feature scale, and every
-site must use the same scale. Round 0 computes global statistics without moving rows:
+Round 0 must obtain valid results from every planned site after retries. It fixes the
+preprocessing cohort and the pinned snapshots. A site that misses round 0 cannot join an
+optimization round. Restart the run with a new planned cohort if needed.
 
-1. Each site returns n_k, Σx_j and Σx_j² per feature, its class counts, and its feature names.
-2. Coordinator computes N = Σ n_k, μ_j = Σ_k Σx_j / N and
-   σ_j = sqrt(Σ_k Σx_j² / N − μ_j²). A feature with σ_j = 0 fails validation.
-3. Coordinator applies the shared cross-site checks
-   ([site data](../shared/implementation-plan.md#site-data)): same feature names in the same
-   order, and both classes at every site. Failures stop training **before** any training round
-   is deployed.
-4. Coordinator checks each site against `minSiteRows` (see [Site size rule](#site-size-rule)).
-   With `siteSizeCheck: "error"` a small site stops training here; with `"warn"` it is
-   logged and training continues.
-5. Coordinator runs the [site shift check](#site-shift-check), which compares each site's
-   feature averages with the other sites' and warns about likely unit or coding mismatches.
-   It never stops training.
-6. Coordinator computes the class weights from the global class counts (see
-   [Class weights](#class-weights)).
-7. μ, σ and the class weights are sent with every later round. Sites standardize locally.
-
-Round 0 doubles as the pre-deployment data validation step required by the outline.
+1. At the site, validate the pinned rows, apply the [site size rule](#site-size-rule),
+   and compute n_k, means, per-feature centered sums of squares (M2), and class counts.
+   Compute mean and M2 with a stable online update such as Welford's algorithm.
+2. The coordinator checks each result's counts and all feature names and array lengths.
+   Merge site moments in the planned site order. For two groups A and B, use
+   `n = n_A + n_B`, `δ = mean_B − mean_A`, `mean = mean_A + δ · (n_B / n)`, and
+   `M2 = M2_A + M2_B + δ² · (n_A / n) · n_B`. The population standard deviation is
+   `sqrt(M2 / n)`. With standardization enabled, a zero standard deviation is an
+   error. With `standardize: false`, send μ = 0 and σ = 1.
+3. Run the warn-only [site shift check](#site-shift-check) and compute global class weights.
+   Keep μ, σ, N and the class weights fixed for the run. Validate each later result's
+   site, snapshot and n_k against round 0.
 
 ### Site size rule
 
@@ -176,13 +164,12 @@ still take part. Real patient data must use `"error"`.
 **Proposed**. Round 0 validation catches wrong names, order and types, but not a feature
 recorded in different units or coding at one site (see
 [data harmonization](../shared/implementation-plan.md#data-harmonization)). Those still have matching names, so
-they pass silently. The round 0 sums already give every site's per-feature mean and
-standard deviation, so the coordinator can compare sites at no extra cost and with no extra
-data leaving any site.
+they pass silently. The round 0 moments already give every site's per-feature mean and
+standard deviation, so the coordinator can compare sites from the moments already returned in round 0.
 
 For each site k and feature j, compare the site's mean m_kj and standard deviation s_kj
 with the mean μ₋ₖ and standard deviation σ₋ₖ of **all other sites combined** (computed
-from their round 0 sums). Warn if either holds:
+by merging their round-0 moments). Warn if either holds:
 
 ```
 |m_kj − μ₋ₖ,j|  >  siteShiftWarning × σ₋ₖ,j        (average far from the other sites)
@@ -196,9 +183,9 @@ well over 3 × 50, and its SD ratio is about 0.02. Both rules fire.
 - The check only **warns**. Real populations can differ a lot, so it must not block
   training. Each warning names the site, the feature, and both means, and is copied into
   the exported model's `training.warnings`.
-- It needs at least 2 sites. A feature that is constant at one site gives an SD ratio of 0
-  and is flagged, which usually means that site did not record it (for example, a missing
-  value stored as 0).
+- It needs at least 2 sites. If the other sites have zero spread, flag a different mean
+  or nonzero spread directly, and skip the ratio. With positive reference spread, a constant
+  site has a ratio of zero and is flagged.
 - `siteShiftWarning` (default 3, **Proposed**) sets the first threshold. `null` turns the
   check off.
 
@@ -240,7 +227,7 @@ C_k = diag(c_i) holds each row's [class weight](#class-weights). It is the ident
 `classWeight` is `null`.
 
 At 13 features plus intercept (Fed-Heart-Disease) that is 14 + 105 + 2 = 121 numbers.
-H_k is a weighted covariance of the site's features, so it reveals more than a gradient
+H_k contains weighted second moments of the site's design matrix, so it reveals more than a gradient
 (see [Privacy](#privacy-risks-of-shared-information)).
 
 #### How updates are aggregated
@@ -258,20 +245,30 @@ solve (H + damping · I) Δ = g      (Cholesky)
 centralized Newton step on the pooled objective. Sites are not weighted separately: the sums
 already weight each site by its row count.
 
-**Damping (Agreed).** Start with `damping` = 0. Loss at β_{t+1} is only known in the
-next round. If it went up, reject the step: return to β_t and multiply damping by 10. If it
-went down, divide damping by 10 (minimum 0). A rejected step costs one round. With λ > 0 this
-should be rare.
+#### Step acceptance, damping, and termination
 
-#### How convergence is determined
+Evaluate the loss at the candidate in the next dispatched round before accepting it.
+Record the summed weighted site loss plus the L2 penalty once, together with the exact
+set of contributing sites. When that set matches the previous evaluated reference:
 
-The coordinator stops when any of these holds:
+- On higher loss, reject the candidate. Reuse the reference β, gradient and Hessian
+  to compute the next candidate with `damping = max(10 × damping, 1e-4)`, if another update
+  is available.
+- On equal or lower loss, accept the candidate and divide damping by 10. Values below
+  `1e-12` become zero.
 
-- relative loss change |L_t − L_{t−1}| / max(1, |L_t|) < `tolerance`;
-- max_j |Δ_j| < `tolerance`;
-- t = `maxRounds`; the model is still returned, with `converged: false`.
+When participation changes, use the evaluated candidate as a new reference, keep the
+current damping, and skip loss-based rejection and convergence for that transition.
+The first evaluation establishes a reference. On comparable accepted steps, converge
+when either `abs(L_new − L_ref) / max(1, abs(L_new))` or the maximum absolute
+coefficient change is below `tolerance`.
 
-Newton converges quadratically near the optimum, so 5 to 10 rounds is expected.
+`maxRounds` bounds the number of proposed updates, including failed proposals. If the final
+proposal has no next update round in which to be judged, dispatch one evaluation-only
+round using the same participation and retry rules. If rejected, export the last accepted
+reference. If accepted, export the evaluated candidate. The exported `finalLoss` and
+`finalLossSites` always describe the exported β. A capped run that has not met a convergence
+criterion reports `converged: false`.
 
 #### Hyperparameters
 
@@ -307,9 +304,11 @@ are left out of that round's average (see [Failure handling](#failure-handling))
 
 #### How convergence is determined
 
-Same three rules as Newton (relative loss change, max coefficient change, `maxRounds`),
-using the averaged β. With non-IID sites FedAvg can settle near, not at, the pooled
-optimum. Tests measure that gap.
+Use the same comparable-cohort rules for relative loss and maximum coefficient change.
+FedAvg accepts its averaged update without Newton's damping or loss rejection. Evaluate
+the last averaged coefficients in a final evaluation-only round if necessary, and save
+the loss and its contributing sites with the model. With non-IID sites FedAvg can settle
+near the pooled optimum. Tests measure that gap.
 
 ### How hyperparameters differ between methods
 
@@ -322,7 +321,7 @@ Defaults are **Agreed** ([0002](../decisions/0002-newton-default-method.md), [00
 | `l2` | Both | 1.0 | Newton: > 0. FedAvg: ≥ 0 | Penalty on standardized coefficients, intercept excluded. Equals 1/C in scikit-learn |
 | `fitIntercept` | Both | `true` | boolean | |
 | `standardize` | Both | `true` | boolean | If `false`, round 0 still runs for validation, but μ = 0 and σ = 1 |
-| `maxRounds` | Both | Newton 25; FedAvg 100 | integer 1 to 1000 | Excludes round 0 and retries |
+| `maxRounds` | Both | Newton 25; FedAvg 100 | integer 1 to 1000 | Excludes round 0, final evaluation, and retries |
 | `tolerance` | Both | 1e-6 | number > 0 | Used by both convergence rules |
 | `minSiteRows` | Both | `"auto"` | `"auto"` or integer ≥ 1 | Checked in round 0. See [Site size rule](#site-size-rule) |
 | `siteSizeCheck` | Both | `"error"` | `"error"`, `"warn"` | What happens to a site below `minSiteRows`. Public test datasets use `"warn"` |
@@ -359,28 +358,33 @@ The logistic regression payload, inside the
 {
   "formatVersion": 1,
   "modelType": "logistic-regression",
-  "featureNames": ["age", "chol", "..."],
+  "featureNames": ["age", "chol"],
   "intercept": -1.234,
-  "coefficients": [0.021, 0.004, "..."],
+  "coefficients": [0.021, 0.004],
   "standardization": { "mean": [54.3, 246.2], "std": [9.1, 51.8] },
   "training": {
     "runId": "run-2026-11-23-01",
     "method": "newton",
-    "hyperparameters": { "...": "..." },
+    "hyperparameters": { "method": "newton", "maxRounds": 1, "l2": 1 },
     "classWeights": [1, 1],
     "warnings": [],
-    "rounds": 7,
-    "converged": true,
+    "rounds": 1,
+    "converged": false,
     "finalLoss": 312.88,
+    "finalLossSites": ["site-a", "site-b", "site-c"],
     "participation": [
-      { "round": 1, "sites": ["site-a", "site-b", "site-c"], "missing": [] }
+      { "round": 0, "sites": ["site-a", "site-b", "site-c"], "missing": [] },
+      { "round": 1, "sites": ["site-a", "site-b", "site-c"], "missing": [] },
+      { "round": 2, "sites": ["site-a", "site-b", "site-c"], "missing": [] }
     ],
     "trainedAt": "2026-11-23T10:00:00Z"
   }
 }
 ```
 
-`participation` has one entry for each of the `rounds` rounds. The example shows the first.
+`rounds` counts proposed updates. `participation` records every dispatched round, including
+round 0 and any evaluation-only round. The example shows selected resolved hyperparameters.
+An export records all of them.
 
 `intercept` and `coefficients` are on the **original feature scale**. Each coefficient is
 a log-odds ratio per unit of the raw feature. Conversion from the standardized fit:
@@ -425,22 +429,24 @@ length for its method, or reports an n_k different from round 0.
   this cannot happen; it happens only if the user lowers `minParticipants`. Any partial round
   is reported in `participation`, and the user docs must say so.
 
-**Checkpoint (R9).** On top of the shared
-[result persistence](../shared/implementation-plan.md#result-persistence), after each round the
-coordinator checkpoints
-`{ round, beta, damping, lossHistory, participation, stats (μ, σ, N), hyperparameters }`.
-`train({ resumeFrom: checkpoint })` continues from the next round. A checkpoint holds only
-aggregates, the same as site results. A saved site result is reused only for the same `round` and
-β, which is the shared fingerprint rule applied to this track.
+**Checkpoint (R9).** Use [shared persistence](../shared/implementation-plan.md#result-persistence).
+After each completed round, save the run ID, pinned site snapshots, ordered features,
+round-0 per-site counts and resolved preprocessing (μ, σ, N, class weights and warnings),
+resolved settings, next round and stage, participation, and loss history. Also save the
+candidate β, damping and the last evaluated reference (β, objective, contributor IDs and,
+for Newton, the gradient and Hessian used to retry a rejected step). A completed
+checkpoint stores the final model. `train({ resumeFrom: checkpoint })` continues at the
+recorded stage or returns the stored model without dispatch when complete. If a round-0
+snapshot changes, regenerate preprocessing and dependent updates from round 0.
 
 ## Privacy risks of shared information
 
 | Shared item | What it could reveal | Mitigation in v0 | Accepted for v0? |
 |---|---|---|---|
-| Round 0 sums (Σx, Σx², class counts) | Site means, variances and class balance | None needed for public test data | Yes |
+| Round 0 moments (means, M2, class counts) | Site means, variances and class balance | None needed for public test data | Yes |
 | FedAvg β_k | Fitted model of one site; membership inference is possible on small sites | `minSiteRows` | Yes |
 | Newton g_k | Gradient inversion when n_k is small | `minSiteRows` | Yes |
-| Newton H_k | Weighted second moments of site features. If n_k ≤ d(d+1)/2, can expose much of X_k | `minSiteRows: "auto"` tied to d ([site size rule](#site-size-rule)); FedAvg for high d | Yes for v0.1, which uses public data only ([0003](../decisions/0003-lr-scope-site-rules-class-weights.md)). Revisit before any real patient data |
+| Newton H_k | Weighted second moments of site features. If n_k ≤ d(d+1)/2, can expose much of X_k | `minSiteRows: "auto"` tied to d ([site size rule](#site-size-rule)); FedAvg for high d | Yes for public or synthetic release fixtures ([0003](../decisions/0003-lr-scope-site-rules-class-weights.md)). Revisit before any real patient data |
 
 Secure aggregation (the coordinator sees only Σ_k, never a single site) would remove most of
 these risks for both methods, because both aggregate by summing. Out of scope for v0. The

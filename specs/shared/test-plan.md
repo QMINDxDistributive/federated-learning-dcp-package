@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Everyone |
 | Status | Draft |
-| Last updated | 2026-11-23 |
+| Last updated | 2026-11-29 |
 | Related | [summary.md](summary.md), [implementation-plan.md](implementation-plan.md) |
 
 > **Ownership rule.** A test that checks behavior shared by both tracks (DCP, validation, failure
@@ -57,8 +57,8 @@ These run every round in one process with the local runner and no DCP.
 | ID | Description | Req | Expected |
 |---|---|---|---|
 | S-I1 | Local runner whose sites finish in a different order each time | R1 | Results come back in `siteNames` order, and the model is the same |
-| S-I2 | Train twice with the same seed and inputs on one machine | R1 | Identical model |
-| S-I3 | Inspect what the local runner passes to a work function and what it returns | R1, R3 | Both have gone through JSON, so tests see what DCP would send |
+| S-I2 | Train twice with the same settings, seed (if applicable), and inputs on one machine | R1 | Equivalent fitted payload, predictions, and nonvolatile training metadata. Run IDs and timestamps may differ |
+| S-I3 | Inspect what the local runner passes to a work function and what it returns | R1, R3 | Exercise JSON round trips for the job arguments and result envelope. Local fixture rows reach the work function separately |
 
 ## DCP end-to-end tests
 
@@ -68,15 +68,18 @@ arrive in v0.2 (OQ13). Until then, the local runner tests are the main check.
 | ID | Description | Req | Expected |
 |---|---|---|---|
 | S-E1 | Same seeded fixture on the local runner and on real DCP, with one worker per site | R3, R7 | The two models match within the track's tolerance. Each site returns a valid result |
-| S-E2 | Record time from deploy to last result per round, and result bytes per site, for 1, 4, and 8 sites | R3 | Numbers recorded. They set the `roundTimeoutMs` default and feed each track's budget checks |
-| S-E3 | Each site's job runs only on that site's compute group. Check worker logs | R7, R10 | Correct placement. Informational in inline mode. Depends on OQ9 |
+| S-E2 | Record time from deploy to last result per round, and result bytes per site, for representative supported site counts (target 2, 4, and 8 with enough compute groups) | R3 | Numbers recorded. They set the `roundTimeoutMs` default and feed each track's budget checks |
+| S-E3 | Each site's job runs only on that site's compute group. Check worker logs | R7, R10 | Correct placement. Missing, duplicate, or non-loopback bindings fail before dispatch |
 | S-E4 | Run the worker script on a clean machine | R10 | It serves the data on `127.0.0.1`, joins only its group, fetches only its own origin, sends heartbeats, and returns the group on exit |
-| S-E5 | Send a job to a worker on the wrong machine in remote data mode | R6, R10 | The work function refuses to compute on that data. The coordinator rejects the result and retries |
+| S-E5 | In a controlled fixture, present the worker with the wrong site ID or a stale snapshot ID | R6, R10 | The worker refuses to compute. The runner treats the result as invalid and retries only the pending site |
 
 ## Invalid-input tests
 
-All must fail **before any training round is deployed**, with an error naming the site or setting.
-No result is accepted.
+S-V1 to S-V3 and S-V8 fail before dispatch. S-V2 applies to tracks with multiple methods.
+S-V4 to S-V7 and S-V9 may be detected after
+dispatch, where the rows live, but before that site computes its track payload.
+The run stops with a safe error naming the site or setting and returns no model.
+Saved results from other sites may remain for recovery.
 
 | ID | Description | Req |
 |---|---|---|
@@ -88,6 +91,7 @@ No result is accepted.
 | S-V6 | Label not in {0, 1} | R6 |
 | S-V7 | A site with only one class | R6 |
 | S-V8 | Feature names or order differ between sites | R6 |
+| S-V9 | Row width or label count disagrees with feature or row count | R6 |
 
 ## Partial-participation tests
 
@@ -96,24 +100,24 @@ Use a local runner that can drop a chosen site in a chosen round.
 | ID | Description | Req | Expected |
 |---|---|---|---|
 | S-P1 | Drop sites until exactly `minParticipants` remain, then one fewer | R8 | At the minimum: completes and records the missing sites in `training.participation`. One fewer: stops with an error naming the missing sites, keeps saved results, returns no model |
-| S-P2 | A site returns NaN, a result of the wrong shape, or a result labelled for another site | R8 | Treated as a failed site, logged, and retried |
+| S-P2 | One site returns a valid result, while another returns NaN, a bad shape, or the wrong result identity | R8 | The valid result is saved on arrival. Only the failed site is retried. A late response from an expired attempt is ignored |
 
 ## Failed-job recovery tests
 
 | ID | Description | Req | Expected |
 |---|---|---|---|
 | S-C1 | Interrupt a round after some sites returned, then resume with identical inputs | R9 | Only the missing sites are redeployed. Saved results are reused |
-| S-C2 | Resume with changed data, settings, or seed | R9 | Saved results are not reused, or the resume is rejected with a clear error |
-| S-C3 | Send a duplicate result for the same run, round, and site | R9 | Counted once |
+| S-C2 | Resume with a changed seed or settings, or changed rows with identical names and row count | R9 | Dependent results and checkpoints are invalidated. Any reused result has a confirmed snapshot and matching fingerprint |
+| S-C3 | Send a duplicate result or interrupt just after persisting the first valid result | R9 | The first durable result is kept and counted once |
 
 ## Data-locality checks
 
 | ID | Description | Req | Expected |
 |---|---|---|---|
 | S-L1 | Validate every site result against the track's strict schema | R6 | No extra keys. No row-level data |
-| S-L2 | Inline mode: search job inputs, results, saved results, logs, and exports for known row values | R6 | Rows appear only in slice inputs |
-| S-L3 | Remote data mode: inspect job inputs and traffic through DCP | R6, R7 | Job inputs hold only the remote URL. Workers read rows on their own machine. No rows cross DCP |
-| S-L4 | Validate saved results and checkpoints against the track's schema | R6, R9 | They hold only what a site result holds |
+| S-L2 | With public or synthetic fixtures, inspect submitted slice inputs and arguments, result schemas, logs, checkpoints, and exports for row-shaped payloads or controlled canary records | R6 | No training rows leave the site |
+| S-L3 | Remote data mode: inspect job inputs and traffic through DCP | R6, R7 | The data input holds only a loopback URL. Worker read evidence and inspected DCP traffic show that rows are fetched locally and do not cross DCP |
+| S-L4 | Validate saved results and checkpoints against the track's schema | R6, R9 | Results match the track result schema. Checkpoints match the coordinator-state schema. Both exclude rows |
 
 Claim full R6 and R7 coverage only after S-L3 passes against real remote execution.
 
@@ -122,8 +126,7 @@ Claim full R6 and R7 coverage only after S-L3 passes against real remote executi
 Each track compares its federated model with a baseline on a held-out set, using its own metrics
 and thresholds. For every track:
 
-- Report per-site metrics and confidence intervals, not a single accuracy number. Regulators expect
-  this.
+- Report per-site metrics and confidence intervals, as well as aggregate metrics.
 - Record the split, the seed, and the model size.
 - Use the same holdout for every compared model.
 
@@ -132,10 +135,12 @@ Track-specific checks: [LR](../logistic-regression/test-plan.md#model-quality-ch
 
 ## Pass/fail criteria
 
-A track passes the shared tests when, with that track's fixture and schema:
-
-- all S-U, S-I, S-V, S-P, S-C, and S-L1, S-L2, S-L4 tests pass on the local runner;
-- S-E1 and S-E3 pass on DCP in the selected data mode, and S-E2 is recorded;
-- S-L3 passes before the release claims R6 and R7.
+- **Local gate:** all S-U, S-I, S-V, S-P, S-C, S-L1 and S-L4 tests pass in process.
+  The local gate does not claim DCP execution or remote locality.
+- **Remote DCP gate:** the local gate passes. S-E1, S-E3 to S-E5, and S-L2 to S-L3
+  pass on real DCP and S-E2 is recorded for that track. Exercise a remote retry and
+  resume using S-P2 and S-C1. Report the tested evaluator and topology. The
+  November 17 showcase supplies evidence for the prototype path, while each
+  release checks its own packaged runner and track.
 
 The release also needs each track's own pass criteria.

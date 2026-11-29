@@ -92,6 +92,14 @@ Also agreed on 2026-11-14 (previously **Proposed** in the implementation plan):
   record only to add one, so no separate record is written.
 - One DCP job per site per round (Alex, 2026-11-05).
 
+## Proposed follow-up from spec review
+
+The [updated implementation plan](../logistic-regression/implementation-plan.md) defines
+stable round-0 moments, fixes preprocessing to the round-0 cohort, and compares candidate
+losses only when participation matches. It adds a positive damping floor and requires final
+loss and checkpoint state to refer to the evaluated coefficients. The tests cover rejection
+at the round cap, changed participation, and checkpoint continuation.
+
 ## Consequences
 
 - New hyperparameters `classWeight`, `siteSizeCheck` and `siteShiftWarning`; `minSiteRows`

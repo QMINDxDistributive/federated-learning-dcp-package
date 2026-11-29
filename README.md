@@ -11,8 +11,9 @@
 ## About the project
 
 QMIND and Distributive are building a proof-of-concept, publicly available package for
-running federated learning on the Distributive Compute Platform (DCP). Training data
-stays on the machines that hold it; only model information moves through DCP.
+running federated learning on the Distributive Compute Platform (DCP). In the proposed package
+contract, training rows stay on the machines that hold them, including for public and synthetic
+data. DCP routes jobs with site-local data URLs and carries model results. [Decision 0007](specs/decisions/0007-require-site-local-training-data.md)
 
 The project has two model tracks:
 
@@ -30,7 +31,9 @@ from a link or QR code, and their rows stay on each laptop. A real DCP run needs
 compute group for each laptop that joins**, created in the DCP portal and listed in
 `demo/devices.json`. Without groups, only Simulation mode can train. The reason is in
 [demo/README.md](demo/README.md#why-one-compute-group-per-laptop), and the open questions
-for Distributive are in [questions-for-alex.md](specs/shared/questions-for-alex.md). What each DCP
+for Distributive are in [questions-for-alex.md](specs/shared/questions-for-alex.md). The November 17 run used public
+BRFSS samples. The separately labeled data-in-job command is a historical public-sample
+diagnostic and does not meet the package locality requirement. What each DCP
 key is and where to put it: [demo/dcp-credentials.md](demo/dcp-credentials.md).
 
 ## Repository layout

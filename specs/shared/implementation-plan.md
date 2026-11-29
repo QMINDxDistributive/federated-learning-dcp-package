@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Everyone |
 | Status | Draft |
-| Last updated | 2026-11-23 |
+| Last updated | 2026-11-29 |
 | Related | [summary.md](summary.md), [test-plan.md](test-plan.md), [dependencies.md](dependencies.md), [open-questions.md](open-questions.md) |
 
 > **Ownership rule.** Anything that does not depend on the model lives here: DCP, jobs, compute
@@ -80,12 +80,13 @@ reuse them (TODO, owner: shared).
 
 - `train({ runner, hyperparameters, onEvent })` returns the trained model object (R4). `onEvent`
   receives progress events.
-- A **runner** is `{ siteNames, runRound(stage, args, round) }`. `runRound` deploys one round to
-  every site and resolves to one result per site, **in `siteNames` order**. The local and DCP
-  runners have this shape, so coordinators and tests do not know which one they use.
-- A **site** given to the DCP runner is `{ name, data?, dataUrl?, computeGroups? }`. `data` carries
-  rows in the slice ([decision 0001](../decisions/0001-v0-1-send-data-with-slices.md)).
-  `dataUrl` is a URL on the site's own machine ([decision 0004](../decisions/0004-remote-data-on-site-laptops.md)).
+- A **runner** exposes `siteNames` and `runRound(stage, args, round, context)`. The context
+  supplies the run ID, ordered target sites, snapshot IDs, the track payload validator, and
+  a save callback. The coordinator supplies the validator and callback. The runner applies
+  them on arrival and returns each requested site's accepted payload or explicit missing
+  outcome in the requested order. See [decision 0008](../decisions/0008-validate-and-persist-site-results.md).
+- Each DCP **site** supplies a unique site ID, a loopback data URL, a distinct compute group,
+  and pinned-snapshot metadata (snapshot ID, row count and ordered feature names).
 - TODO (OQ14): how a user chooses the model type, and whether both tracks share one `train` entry
   point. Today `src/index.js` exports only the logistic regression `train`.
 
@@ -108,34 +109,37 @@ where they differ:
 | Setting | Meaning | Valid values | Default |
 |---|---|---|---|
 | `minParticipants` | Fewest sites that must return a valid result in a round for the run to continue (R8) | integer 1 to K | LR: K (all sites). RF: 2, **Proposed** (OQ-RF3) |
-| `roundTimeoutMs` | How long to wait for one attempt of a round before redeploying the missing sites | integer > 0 | TODO, after job latency is measured ([S-E2](test-plan.md#dcp-end-to-end-tests)). The prototype uses 60 000 |
+| `roundTimeoutMs` | How long to wait for one attempt of a round before redeploying the missing sites | integer > 0 | TODO, after job latency is measured ([S-E2](test-plan.md#dcp-end-to-end-tests)). The prototype runner uses 60 000 ms; LR settings separately show 300 000 ms. The runner must use the resolved value |
 | `maxRoundRetries` | Redeployments of the sites still missing after a timeout or failed result | integer ≥ 0 | 2 |
 
-K is the number of sites. A round is one job per site. A model that trains in one round has one
-round.
+K is the number of sites. A round uses one job per targeted site, before cache hits and retries.
 
 ## Site data
 
 Each site holds its rows locally and supplies them as one JSON file:
 
 ```json
-{ "featureNames": ["..."], "X": [[0.0, 1.0]], "y": [0, 1], "site": "optional name" }
+{ "featureNames": ["age", "flag"], "X": [[30, 0], [65, 1]], "y": [0, 1] }
 ```
 
 **Rules** (both tracks currently train binary classifiers):
 
-- Every feature is numeric and finite. Categorical features are already encoded, identically at
-  every site.
+- Require nonempty, unique feature names, one label per row, and rows of exactly that
+  feature width. Every feature is numeric and finite. Sites encode each categorical feature
+  the same way.
 - Every site has the same features, in the same order, with the same names.
 - The label is binary, coded `0` or `1`.
 - No missing values in v0. A row with a missing value fails validation. Imputation is a non-goal.
 - Every site has at least one row of each class.
 - Minimum site size is a track rule (it depends on what the model sends), not a shared rule.
 
-**Where each check runs.** Checks that compare sites (same feature names and order) run on the
-coordinator from per-site metadata, before any training job is deployed. Checks on a site's rows
-run where the rows are (the work function, or the site agent). A failed check names the site and
-the problem, and stops training before any result is accepted.
+**Where each check runs.** The coordinator checks settings, ordered feature names, snapshot
+metadata and metadata-based track limits before dispatch. The site validates shape, finite
+features, labels and track data rules against the pinned rows before computing its payload.
+It also checks the actual feature order and row count against the metadata. In LR, round 0
+performs these checks before the first optimization round. RF performs them at the start
+of its training slice. A validated site-data error stops the run with the site and a safe
+error code. Results already saved for other sites can be retained under the fingerprint rules.
 
 ### Data harmonization
 
@@ -203,25 +207,20 @@ Each track shows a short reference `predict` that needs no imports.
 
 ## Data flow
 
-1. The coordinator validates settings, then sends each site its round arguments.
-2. Each site's work function reads that site's rows (inline in the slice, or fetched from the
-   site's own machine) and returns a result. Which numbers a result holds is track-specific.
-3. The coordinator validates each result, saves it, and combines results (track-specific).
-4. After the last round it exports the model.
+1. The coordinator validates settings and known site metadata, then dispatches job arguments
+   and one loopback data URL per site.
+2. The site's own worker loads the pinned snapshot and returns the track payload or a typed
+   site-data error. The runner validates and saves each valid result on arrival.
+3. The coordinator combines the accepted results and exports the model.
 
-No row-level data appears in any result, saved result, log, or exported model (R6). Rows travel
-only in slice inputs, and only in inline mode.
+Rows stay on the site, including for public and synthetic fixtures. DCP slice inputs,
+arguments, results, saved results, logs and exports contain no rows (R6).
+[Decision 0007](../decisions/0007-require-site-local-training-data.md) requires this for
+every package DCP run. The local development runner reads test fixtures in process and
+makes no DCP jobs. The historical inline diagnostic is outside the package contract.
 
-| Mode | Where rows are | Meets | Status |
-|---|---|---|---|
-| Inline | Inside each site's slice input | R6 weakened to "rows only in slice inputs". R7 deferred | v0.1 ([0001](../decisions/0001-v0-1-send-data-with-slices.md)). Public or synthetic data only |
-| Remote data | On the site's machine. The worker there fetches them over loopback | R6, R7 | Prototype in `src/runners/` and `demo/` ([0004](../decisions/0004-remote-data-on-site-laptops.md)). Full release: OQ12, OQ13 |
-
-**Data source boundary.** A work function takes `{ X, y, featureNames }` and never knows where it
-came from. A small loader turns the slice input into that object. Switching between inline and
-remote data changes only the loader. Algorithms, payloads, and tests stay the same. In inline mode
-slice placement does not affect correctness. One job per site is still used so the structure
-holds when remote data makes placement matter.
+**Data source boundary.** The loader supplies the same validated rows to the track algorithm
+in local and remote runs. The remote worker checks the site and snapshot before computing.
 
 ## DCP job design
 
@@ -234,10 +233,11 @@ rows never go through DCP (R6, R7). Safeguards, from
 
 - The URL is bound to `127.0.0.1`, so only processes on that machine can read it.
 - The worker may fetch only that origin (`dcp-worker --allow-origin`).
-- The job is restricted to the site's compute group, so it cannot land elsewhere.
-- Backstop: the work function checks `args.site` against the `site` label in the data and
-  refuses to compute on another site's data. The coordinator rejects results labelled for the
-  wrong site.
+- Before dispatch, the runner requires a loopback URL and an explicit compute group for
+  each site. No group may be shared by two sites in a run. Missing or duplicate bindings
+  fail validation. The remote runner has no default or global group fallback.
+- The worker checks the local endpoint's site ID and snapshot ID against the job arguments
+  before computing. The runner checks the same identity on the response.
 
 Remote data may reach the work function as an object, a JSON string, or bytes. The loader parses it.
 
@@ -251,10 +251,10 @@ hold its rows. Every algorithm here needs each site exactly once per round.
 
 | Item | Value |
 |---|---|
-| Slice input | The site's rows (inline) or a remote data URL |
-| Slice arguments | Round arguments from the track, plus `site` in remote data mode |
-| Slice result | Plain JSON, defined by the track |
-| Jobs per run | K × (rounds run + retries). Logistic regression adds a round 0 |
+| Slice input | A remote loopback URL for the pinned site snapshot |
+| Slice arguments | `runId`, `round`, `stage`, `siteId`, `snapshotId`, and track arguments |
+| Slice result | Strict JSON with those identity fields and either `payload` (track schema) or `error` (an allowlisted site-data code) |
+| Jobs per run | Up to K initial jobs per round before cache hits, plus retries for pending sites. LR has a stats round and may have a final evaluation round |
 | Payment | A fixed DCC offer per slice (`dccPerSlice`, default 1), because the market price has no per-slice ceiling. A run costs about K × rounds × `dccPerSlice` plus retries |
 
 **Result retrieval.** The runner takes whichever comes first: the pushed `result` event, polling
@@ -287,7 +287,8 @@ for v0.2). The [work breakdown](#work-breakdown) follows it.
   so tests cover what runs on workers.
 - **Sandbox.** No filesystem access and limited network access. DCP provides a global `progress()`
   that does not exist elsewhere, so the function checks for it.
-- **Results.** Aggregates (or a model fragment) plus `site` and `device` labels. No rows.
+- **Results.** Strict shared identity fields and the allowlisted track payload or a safe
+  site-data error code. No raw values in errors or arbitrary extra fields.
 - **Floating point.** Results differ slightly between devices, so comparisons use tolerances.
 
 ### Compute groups
@@ -300,8 +301,6 @@ workers **join** one.
   which member takes each job, so a job would often land on the wrong machine, fail, and be retried.
 - `dcp-client` cannot create groups. Distributive creates them, as a pool to borrow from (for the
   demo, `qmind-fl-1` to `qmind-fl-5`). The pool size caps how many sites can join at once.
-- In inline mode rows travel with the job, so any worker can run it. The demo sends every job to one
-  shared group for this mode.
 - A hospital would have a long-lived group of its own, which also acts as its consent: its worker
   runs nothing that is not attached to it.
 - Group secrets reach site agents over plain HTTP in the demo. That is acceptable for a demo and not
@@ -317,8 +316,8 @@ Site operators run one command, given by the coordinator's join page. It downloa
 a single file that uses only Node.js built-ins (Node 20 or later). The agent:
 
 1. serves the site's data file at `http://localhost:<port>/data.json`, bound to `127.0.0.1`;
-2. registers with the coordinator, sending a name, the row count, and the feature names, never
-   rows, and receives one compute group;
+2. advertises its site ID, the pinned snapshot ID, row count and feature names, and
+   receives its compute group;
 3. starts a DCP worker that joins only that group (`--join`, `--no-global`) and may fetch only its
    own port (`--allow-origin`);
 4. sends a heartbeat every 5 seconds. A site that stops shows as offline after about 15 seconds.
@@ -342,13 +341,18 @@ track-specific:
 
 Rules for every track (R8, R9):
 
-1. **A site result is failed** if it does not match the track's result schema, holds a non-finite
-   number, is labelled for another site or run, or fails a track check (for example, a changed
-   row count). A failed result is logged and treated as missing.
-2. **Retries.** The runner waits up to `roundTimeoutMs`, saves each valid result as it arrives
-   (the job's `result` event), then redeploys **only the missing sites**, up to `maxRoundRetries`
-   times.
-3. **First valid result wins.** A later result for the same run, round, and site is ignored.
+1. **Validate on arrival.** The runner checks run, round, stage, site and snapshot identity
+   and calls the track validator. Transport failures and invalid results leave the site pending.
+   An identity-matched, well-formed site-data error for invalid shape, values, labels,
+   or a violated track data rule is terminal and returns no model. A worker that cannot
+   confirm the required site or snapshot returns a retryable failure.
+2. **Retries.** Each attempt starts a round deadline of `roundTimeoutMs`. The runner saves
+   valid results as they arrive, then redeploys only pending sites up to `maxRoundRetries`
+   times. Expired attempts are closed and their late results are ignored.
+3. **First saved valid result wins.** For a matching run, round and site, a duplicate cannot
+   replace a saved result or count towards participation. A save failure is surfaced to the
+   caller. An unsaved result is not accepted for aggregation.
+
 4. **Participation.** After retries, if at least `minParticipants` sites returned valid results,
    the round continues with them, and the missing sites are recorded in `training.participation`.
    What "continues" means is track-specific. Below `minParticipants` the run stops, keeps its saved
@@ -360,22 +364,29 @@ The prototype retries but does not yet implement partial participation: `train()
 ### Result persistence
 
 (R9.) Each valid site result is saved as it arrives. Where, in what format, and for how long are
-open (OQ10, OQ11).
+open (OQ11). See [decision 0008](../decisions/0008-validate-and-persist-site-results.md).
 
 - **Key.** Run ID, round, and site.
-- **Fingerprint.** Each saved result records the inputs it was computed from: the round arguments,
-  the settings, the seed (if any), and the site's input snapshot. A restarted run reuses a saved
-  result **only if the fingerprint matches**. Otherwise it reruns that site. If the snapshot cannot
-  be verified, it reruns the site. How a site proves its snapshot is unchanged is TODO (OQ11).
-- **Checkpoints.** A track that trains over several rounds also checkpoints the coordinator's state
-  after each round. Its fields are track-specific.
-- **Contents.** Saved results and checkpoints hold only what a site result holds. They never
-  contain rows (R6).
+- **Snapshot.** The site pins an immutable local view of rows, labels, feature order, and
+  row order. It advertises an opaque snapshot ID, which survives restart only while the same
+  immutable view can still be served. A changed input gets a new ID. The worker checks and
+  echoes the snapshot it used.
+- **Fingerprint.** Record the model and work-function version, stage, round arguments,
+  resolved settings, and snapshot ID. Reuse only a valid result whose fingerprint matches
+  and whose snapshot the site confirms. If a run's pinned snapshot cannot be verified,
+  restart from the point affected by the change. Invalidate dependent state and reuse
+  independent results only when their fingerprints still match.
+- **Checkpoints.** Multi-round tracks save coordinator state after each completed round.
+  Store each checkpoint atomically so a restart sees either the old or the new state.
+- **Contents.** Saved results use the strict result schema. Checkpoints have their own
+  schema for model state, aggregates, and metadata. Neither contains rows (R6).
 
 ## Privacy
 
-- v0.1 uses **public or synthetic data only**. Real patient data waits for remote data and for the
-  per-track privacy review ([0001](../decisions/0001-v0-1-send-data-with-slices.md)).
+- Release testing uses public or synthetic data under the same locality rule as any package
+  run. Before real patient data, review track payloads, result transport, site authorization,
+  storage access and retention. DCP sees ordinary results in transit
+  ([A18](questions-for-alex.md#trust-and-governance)).
 - What leaves a site is defined by the track. Each track states what its results could reveal
   and what limits it applies.
 - Secure aggregation and differential privacy are not built in v0 (see
@@ -404,7 +415,7 @@ Shared tasks, in Alex's order. Track tasks are in each track plan.
 | S6 | Partial participation (`minParticipants`) | R8 | With S3 | Not started |
 | S7 | Result persistence with fingerprints, and checkpoint support | R9 | With S3 | Not started |
 | S8 | Site agent and join flow | R10 | Showcase | Prototype (`fl-agent.js`, `demo/`) |
-| S9 | Remote data loader | R6, R7 | Later ([0001](../decisions/0001-v0-1-send-data-with-slices.md)) | Prototype for the demo ([0004](../decisions/0004-remote-data-on-site-laptops.md)) |
+| S9 | Remote data loader | R6, R7 | With S3 ([0007](../decisions/0007-require-site-local-training-data.md)) | Prototype for the demo ([0004](../decisions/0004-remote-data-on-site-laptops.md)) |
 | S10 | Public API and model-type selection | R4 | v0.1 | Not started (OQ14) |
 
 ## Owners

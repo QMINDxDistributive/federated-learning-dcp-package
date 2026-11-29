@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Nate, Mohsan, Ivan |
 | Status | Draft |
-| Last updated | 2026-11-23 |
+| Last updated | 2026-11-29 |
 | Related | [Implementation plan](implementation-plan.md), [test plan](test-plan.md), [shared summary](../shared/summary.md) |
 
 > This summary covers only what is specific to random forest. The site data format, DCP, jobs,
@@ -14,7 +14,7 @@
 
 ## Purpose
 
-The Random Forest track provides an ensemble-based non-linear classifier for the federated learning package on DCP. While Logistic Regression is limited to linearly separable data, Random Forest enables privacy-preserving learning on tabular datasets with complex non-linear decision boundaries and feature interactions without requiring continuous feature scaling.
+The Random Forest track trains an ensemble for binary classification on tabular data. Trees capture nonlinear boundaries and feature interactions without feature scaling. Workers keep training rows on site. Exported thresholds and leaf predictions still require privacy review before using hospital data.
 
 ## Scope
 
@@ -36,12 +36,12 @@ How this track addresses R1–R10 (the random forest column of the
 | R3 | [Jobs and slice contents](implementation-plan.md#jobs-and-slice-contents), on the [shared job design](../shared/implementation-plan.md#discrete-jobs): one round of one job per site |
 | R4 | The forest in the [shared envelope](../shared/implementation-plan.md#model-output-format), with the [tree payload](implementation-plan.md#serialization-for-inference) |
 | R5 | [Serialization](implementation-plan.md#serialization-for-inference): prediction needs only JSON and numeric comparisons |
-| R6 | [Privacy and result size](implementation-plan.md#privacy-and-result-size): workers return only tree structures. Inline mode weakens R6 as [0001](../decisions/0001-v0-1-send-data-with-slices.md) describes |
-| R7 | Deferred by [0001](../decisions/0001-v0-1-send-data-with-slices.md). Only the [loader](../shared/implementation-plan.md#data-flow) changes |
+| R6 | [Privacy and result size](implementation-plan.md#privacy-and-result-size): workers return a tree batch with validation metadata; training rows stay on site |
+| R7 | [Shared remote data design](../shared/implementation-plan.md#dcp-remote-data): one job per site |
 | R8 | [Failure handling](implementation-plan.md#failure-handling): a forest from the responding sites |
 | R9 | [Failure handling](implementation-plan.md#failure-handling): the saved tree batch is the unit |
 | R10 | None. Uses the shared worker script |
 
 ## What needs review
 
-Equal tree budgets give a small site the same vote as a large one. Test what that does to accuracy and ROC AUC on a shared holdout before choosing a weighting rule. The team also needs to agree on the random forest minimum participation (OQ-RF3), the quality threshold (OQ-RF4), and the payload limits (OQ-RF5). Whether rows travel inline or stay on site is the shared OQ12. [Open questions](../shared/open-questions.md) · [Quality and size checks](test-plan.md#model-quality-and-payload-checks)
+Equal tree budgets give a small site the same vote as a large one. Test what that does to accuracy and ROC AUC on a shared holdout before choosing a weighting rule. The team also needs to agree on the random forest minimum participation (OQ-RF3), the quality threshold (OQ-RF4), and the payload limits (OQ-RF5). The shared site-local data requirement is in [decision 0007](../decisions/0007-require-site-local-training-data.md). [Open questions](../shared/open-questions.md) · [Quality and size checks](test-plan.md#model-quality-and-payload-checks)

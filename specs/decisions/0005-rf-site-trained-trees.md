@@ -21,8 +21,8 @@ The showcase plan suggests merging trees trained at separate sites. We need to d
 
 ## Decision
 
-Start with site-trained trees, a fixed tree count per site, and one vote per tree. This makes the first DCP build one round of independent jobs. Equal site influence is a baseline to test.
+Start with site-trained trees, a fixed tree count per site, and one vote per tree. This makes the first DCP build one round of independent jobs. Equal site influence is a baseline to test. The proposed model format uses one indexed batch per site and one vote per tree. The [track contract](../random-forest/implementation-plan.md#serialization-for-inference) defines its validation and inference rules.
 
 ## Consequences
 
-Measure accuracy and ROC AUC against pooled and site-only forests before choosing site weights. Measure batch size before setting tree limits. Where rows travel depends on the shared DCP decision.
+Compare accuracy and ROC AUC against pooled and site-only forests. Compare equal and row-weighted votes on the same fitted site batches before choosing site weights. Measure worker time, result bytes and model size before setting limits. Site-local data follows [decision 0007](0007-require-site-local-training-data.md).

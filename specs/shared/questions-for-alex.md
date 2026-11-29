@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Theo |
 | Status | Open |
-| Last updated | 2026-11-25 |
+| Last updated | 2026-11-29 |
 
 Questions to raise with Alex Salgo at Distributive. Each one says why we are asking and what
 it would change. Where a question is also tracked in [open-questions.md](open-questions.md),
@@ -73,11 +73,11 @@ have found is the compute group, so each site needs its own group (see
 
 | # | Question | Why it matters | Related | Status | Answer |
 |---|---|---|---|---|---|
-| A6 | Is `RemoteDataSet` with `http://localhost:<port>/...` URLs, fetched by a worker started with `--allow-origin http://localhost:<port>`, the intended way to keep data on the worker's machine? Is the URL or its contents ever seen by the scheduler? | This is the core privacy claim of the demo (R6/R7). Tested locally, not yet confirmed on DCP. | OQ12, OQ13 | Answered | 2026-11-17: yes, works end to end. Workers fetched `http://localhost:<port>/data.json` via `RemoteDataSet` with `--allow-origin`, on Windows and macOS. Whether the scheduler ever sees the URL is still worth confirming. |
+| A6 | Is `RemoteDataSet` with `http://localhost:<port>/...` URLs, fetched by a worker started with `--allow-origin http://localhost:<port>`, the intended way to keep data on the worker's machine? Is the URL or its contents ever seen by the scheduler? | This is the core locality claim of the demo (R6/R7). | OQ12, OQ13 | Answered | 2026-11-17: yes, works end to end. Workers fetched `http://localhost:<port>/data.json` via `RemoteDataSet` with `--allow-origin`, on Windows and macOS. Whether the scheduler ever sees the URL is still worth confirming. |
 | A7 | Does a worker started with `dcp-worker` 4.7.0 need its own DCP identity or keystore, or registration (`--register`), before it can join a compute group? | Decides what a teammate or hospital must set up before joining. | OQ9 | Answered | 2026-11-16/17: any worker can join a private group. Use `--join key,secret`, or a dcp.cloud registration key + credential list applied with `--register`. Registering only matters for earnings and portal management. |
 | A8 | Is `dcp-evaluator-start -t node` acceptable for a demo on Windows laptops, or should participants install the native evaluator or the Windows screensaver? | The Node evaluator prints a "not for production" warning. | OQ7 | Answered | 2026-11-17: the Node evaluator works for the demo on Windows and macOS, with `-e <node> --additional-files=<evaluator-node.js>`. For production, ask which evaluator to install. |
 | A9 | Can a browser worker (e.g. dcp.work) read data the page provides, so joining could be one click in a browser with no terminal? | Would remove the agent install step for participants. | | Answered | 2026-11-16: yes, browser workers can join a private group (dcp.work, or an embedded worker). Reading local data needs CORS on the data server and `allowOrigins`. |
-| A10 | Does the job `status` event reliably report when a worker picks up a slice (`distributed`)? | The live dashboard uses it to show a laptop starting work. It falls back to the result event if not. | Answered | 2026-11-17: it reports pick-ups, but status events can arrive after the result; the runner and dashboard now ignore late ones. |
+| A10 | Does the job `status` event reliably report when a worker picks up a slice (`distributed`)? | The live dashboard uses it to show a laptop starting work. It falls back to the result event if not. | | Answered | 2026-11-17: it reports pick-ups, but status events can arrive after the result; the runner and dashboard now ignore late ones. |
 
 ## Trust and governance
 
@@ -86,7 +86,7 @@ have found is the compute group, so each site needs its own group (see
 | A11 | Can a worker be limited to approved work functions (e.g. by code hash or signature), and not just to specific job IDs? | A hospital must trust our work function: it reads their rows and could return anything. Restricting by job ID (`dcp-worker -j`) does not fit, because we deploy new jobs every round. | OQ-LR5 | Asked | 2026-11-25: probably not right now; check with dev-connect. Alex wants to talk about why we need it, because compute groups are meant to be the trust mechanism that ensures the correct work is done. |
 | A12 | Can jobs be long-lived and receive new slices each round (e.g. `addSlices`) instead of being redeployed every round? | Would allow one job per site for the whole training run (fewer deploys) and could make A11 easier. | | Answered | 2026-11-25: Alex believes yes, but it may need configuration. Fine to do it this way if it turns out to be the right way to handle jobs. |
 | A13 | What audit trail does DCP keep of which jobs ran on a worker and what results they returned? | Hospitals will ask for an audit log of everything that left the site. | OQ11 | Open | |
-| A18 | Does DCP offer secure aggregation, or any way for the coordinator to see only the sum across sites? Does the scheduler see result payloads? | Newton-style training sends each site's gradient, Hessian, loss and row count. The Hessian is the site's feature covariance. | OQ-LR5, OQ11 | Answered | 2026-11-25: Remote results lets workers send results to a secure third party. Otherwise DCP sees results along the way. Aggregate stats may be fine, so include them over the wire for now. Privacy review with Alex the following week. |
+| A18 | Does DCP offer secure aggregation, or any way for the coordinator to see only the sum across sites? Does the scheduler see result payloads? | Newton-style training sends each site's gradient, Hessian, loss and row count. The Hessian contains weighted second moments of the site's design matrix. | OQ-LR5, OQ11 | Answered | 2026-11-25: Remote results lets workers send results to a secure third party. Otherwise DCP sees results along the way. Aggregate stats may be fine, so include them over the wire for now. Privacy review with Alex the following week. |
 
 ## Networking: different Wi-Fi, the showcase venue, and hospitals
 
@@ -110,8 +110,8 @@ Our plan for the showcase, unless Alex advises otherwise:
    Rehearse on the same network.
 2. On Windows, set that network to **Private**, or allow Node on public networks.
 3. At the venue, test early: open the join link on a second laptop. If it loads, the rest works.
-4. Fallback if laptops cannot reach each other: **DCP · data in job** mode, where workers join
-   via dcp.work and only need internet (the rows then travel in the jobs).
+4. Fallback if laptops cannot reach each other: **Simulation**. The earlier data-in-job
+   diagnostic sends bundled public sample rows and does not meet the release locality gate.
 5. Possible fix, not set up yet: a tunnel (e.g. Cloudflare Tunnel) giving the coordinator a
    public `https://` address via `PUBLIC_URL`, so laptops can join from any network.
 

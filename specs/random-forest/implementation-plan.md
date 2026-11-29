@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Nate, Mohsan, Ivan |
 | Status | Draft |
-| Last updated | 2026-11-23 |
+| Last updated | 2026-11-29 |
 | Related | [Summary](summary.md), [test plan](test-plan.md), [shared plan](../shared/implementation-plan.md), [proposed decision 0005](../decisions/0005-rf-site-trained-trees.md) |
 
 > This plan covers only what is specific to random forest: the training maths, the
@@ -39,12 +39,12 @@ test/
 
 ## Jobs and slice contents
 
-Jobs follow the [shared job design](../shared/implementation-plan.md#discrete-jobs): **one job per site, with one slice each, all deployed together**. Training is one round, so a run is K jobs plus retries. Where a site's rows come from (inline or remote) is the shared [data source boundary](../shared/implementation-plan.md#data-flow).
+Jobs follow the [shared job design](../shared/implementation-plan.md#discrete-jobs): **one job per site, with one slice each, all deployed together**. Training is one round, so a run is K jobs plus retries. The DCP worker reads its site's pinned rows over loopback using the shared [data source boundary](../shared/implementation-plan.md#data-flow).
 
 | Item | Value |
 |---|---|
-| Slice arguments | Run ID, site ID, feature order, seed, and tree settings |
-| Slice result | Run ID, site ID, a schema identifier or feature order, and the tree batch |
+| Track arguments | Ordered feature names, seed, and tree settings, inside the shared slice envelope |
+| Track result | Ordered feature names and the tree batch, inside the shared result envelope |
 
 Keep rows and bootstrap indexes out of responses, saved batches, logs, and exports.
 
@@ -52,7 +52,7 @@ Keep rows and bootstrap indexes out of responses, saved batches, logs, and expor
 
 1. **Check the data.** Apply the [shared site data rules](../shared/implementation-plan.md#site-data). Random forest adds one requirement: the site needs at least `minSamplesLeaf` rows.
 2. **Grow the trees.** For each tree $t = 0, \dots, T-1$, seed a random stream from the run seed, site ID, and tree index, draw a bootstrap sample, and grow the tree by recursive Gini splits until a stopping rule fires. The exact procedure is in [Training math](#training-math).
-3. **Combine.** Return the $T$ trees. The coordinator accepts one valid batch per planned site, assembles batches in stable site order, and combines them by voting. It records participation in `training.participation`. The equal-vote baseline is compared with row-weighted voting before the API is settled. See [Voting](#7-voting-and-prediction).
+3. **Combine.** Return the $T$ trees. The coordinator accepts one valid batch per planned site and assembles trees by site ID (ascending UTF-16 code-unit order), then ascending tree index, and combines them by voting. It records participation in `training.participation`. The equal-vote baseline is compared with row-weighted voting before the API is settled. See [Voting](#7-voting-and-prediction).
 
 ## Training math
 
@@ -105,7 +105,7 @@ $$
 a_0 = \text{fmix32}\big(\text{fmix32}(\text{fmix32}(\sigma) \oplus h) \oplus t\big)
 $$
 
-The seed depends only on the run seed, site ID, and tree index. It does not depend on worker, runtime, slice order, or how many trees ran before. Two sites never share a stream unless their IDs collide under FNV-1a, which the coordinator checks before dispatch.
+The seed depends only on the run seed, site ID, and tree index. Before dispatch the coordinator computes the starting state for every planned (site ID, tree index) pair and rejects duplicate starting states, naming the conflicting pairs. Comparing only the site hashes is insufficient because the XOR with the tree index can also cause a collision.
 
 **Generator.** mulberry32 advances a 32-bit state $a$ and returns $u \in [0, 1)$:
 
@@ -123,7 +123,7 @@ An integer in $\{0, \dots, r-1\}$ is $\lfloor u \cdot r \rfloor$. The bias is at
 **Draw order.** Results only reproduce if draws happen in a fixed order. Each tree uses its stream in this order:
 
 1. $n$ draws for the bootstrap sample (step 2).
-2. Feature draws for each node, visiting nodes depth-first and left child before right (step 4).
+2. Feature draws only at nodes that pass the purity, depth, and minimum-size checks. Visit nodes depth-first and left child before right (steps 4 and 5).
 
 ### 2. Bootstrap sample
 
@@ -164,10 +164,10 @@ $$
 ### 4. Split search at a node
 
 1. **Pick features.** Set $k = \max(1, \lfloor \sqrt{p} \rfloor)$ for `"sqrt"`, or the given integer. Draw $k$ distinct features with a partial Fisher–Yates shuffle of $[0, \dots, p-1]$: for $i = 0, \dots, k-1$, swap position $i$ with position $i + \lfloor u \cdot (p - i) \rfloor$, then take the first $k$. Draw a fresh set at every node.
-2. **Candidate thresholds.** For each chosen feature $j$, sort the distinct values of $x_{\cdot j}$ in $S$ as $v_1 < \dots < v_r$. The candidates are the midpoints $\theta_a = v_a + (v_{a+1} - v_a)/2$ for $a = 1, \dots, r-1$. If floating-point rounding gives $\theta_a = v_{a+1}$, use $\theta_a = v_a$ so that $v_{a+1}$ still goes right. A feature with one distinct value has no candidates.
+2. **Candidate thresholds.** For each chosen feature $j$, sort the distinct values of $x_{\cdot j}$ in $S$ as $v_1 < \dots < v_r$. For each adjacent pair $a < b$, compute the midpoint using `a + (b - a) / 2` for equal signs and `a / 2 + b / 2` for opposite signs. If the result is non-finite or outside $[a,b)$, use $a$. The finite threshold always sends $a$ left and $b$ right. A feature with one distinct value has no candidates.
 3. **Sweep.** Sort the node's rows by $x_{\cdot j}$ once. Walk through them, adding each row's multiplicity to the running counts $N_{L,0}$ and $N_{L,1}$. At each boundary between distinct values, evaluate $\Delta$ with the formula above in $O(1)$. That makes one feature at one node $O(N_{\text{rows}} \log N_{\text{rows}})$, where $N_{\text{rows}}$ is the number of distinct rows at the node.
 4. **Admissible splits.** A split is admissible if $N_L \ge m$ and $N_R \ge m$.
-5. **Choose.** Take the admissible split with the largest $\Delta$. Treat gains within $\varepsilon = 10^{-12}$ as equal, and break ties by lower feature index, then lower threshold. Split only if the best gain is greater than $\varepsilon$.
+5. **Choose.** Find the global maximum among admissible gains. If it is at most $\varepsilon = 10^{-12}$, make a leaf. Otherwise, among gains greater than $\varepsilon$ and within $\varepsilon$ of that maximum, choose the lowest feature index, then lowest threshold. This makes the winner independent of scan order.
 
 If none of the $k$ features has an admissible improving split, the node becomes a leaf. This differs from scikit-learn, which keeps drawing more features in that case. Matching scikit-learn exactly is not a goal.
 
@@ -198,7 +198,7 @@ $$
 \text{nodes per tree} \le \min\!\left(2^{D+1} - 1,\; 2\left\lfloor \tfrac{n}{m} \right\rfloor - 1\right), \qquad \text{nodes per batch} \le T \cdot \text{that}
 $$
 
-With the defaults ($T = 20$, $D = 8$, $m = 5$), a tree has at most 511 nodes. For a site with $n = 1000$ rows the bound is $\min(511, 399) = 399$, or 7,980 nodes per batch. A serialized node in the [schema below](#tree-json-schema) is roughly 40–70 bytes, so a full batch is on the order of a few hundred kilobytes. RF-T10 replaces this estimate with measurements.
+With the defaults ($T = 20$, $D = 8$, $m = 5$), a tree has at most 511 nodes. For a site with $n = 1000$ rows the bound is $\min(511, 399) = 399$, or 7,980 nodes per batch. A serialized node in the [schema below](#tree-json-schema) is roughly 40–70 bytes. At the candidate limits of 100 trees, depth 15 and 2 draws per leaf, a 3,000-row site can reach a bound of 299,900 nodes (roughly 12–21 MB before transport overhead). RF-T10 checks the high end as well as the defaults.
 
 Each depth level sorts at most $n$ distinct rows for each of $k$ features. Training one site therefore costs about $O(T \cdot D \cdot k \cdot n \log n)$.
 
@@ -221,7 +221,7 @@ $$
 \hat{s}_w(x) = \sum_{s \in C} w_s \cdot \frac{1}{T} \sum_{b \in \text{trees}(s)} h_b(x)
 $$
 
-The class rule and tie rule are unchanged. This needs each site to report $n_s$ in its result, which tells the coordinator how big each site is. Weigh that disclosure in OQ-RF1 alongside the accuracy results.
+The class rule and tie rule are unchanged. RF-T11 uses the row count from the pinned snapshot metadata and re-scores the same fitted batches. The experiment adds no result or export fields. Review the use of site counts in OQ-RF1 before selecting a production weighting rule.
 
 **Why this differs from a pooled forest.** A pooled forest bootstraps from all sites' rows together, so one tree can split on patterns that span sites. Here each tree sees one site's rows only. When sites have different distributions, the combined forest can fall short of the pooled one. RF-T9 measures that gap.
 
@@ -237,59 +237,82 @@ The class rule and tie rule are unchanged. This needs each site to report $n_s$ 
 
 Every track also accepts the [shared settings](../shared/implementation-plan.md#hyperparameter-validation). For random forest, `minParticipants` defaults to 2 (**Proposed**, OQ-RF3) and accepts 2 to K.
 
-The [shared validation rules](../shared/implementation-plan.md#hyperparameter-validation) apply: the coordinator checks every setting before dispatch. `maxFeatures` is bounded by the feature count from the shared feature order. Workers check only their own data, such as the row count against `minSamplesLeaf`.
+The [shared validation rules](../shared/implementation-plan.md#hyperparameter-validation) apply: the coordinator checks every setting before dispatch. `maxFeatures` is bounded by the feature count from the shared feature order. The coordinator checks the advertised row count against `minSamplesLeaf` and the worker verifies it against the pinned rows before growing trees.
 
-Names are camelCase to match the rest of the package. They correspond to scikit-learn's `n_estimators`, `max_depth`, `min_samples_leaf`, and `max_features`. `maxFeatures: "sqrt"` matches scikit-learn's default. The other defaults are tighter than scikit-learn's (`n_estimators=100`, `max_depth=None`, `min_samples_leaf=1`) to keep result payloads small and to avoid leaves that describe a single record. Confirm them against the payload and runtime measurements in RF-T10.
+Names are camelCase to match the rest of the package. They correspond to scikit-learn's `n_estimators`, `max_depth`, `min_samples_leaf`, and `max_features`. `maxFeatures: "sqrt"` matches scikit-learn's default. The other defaults are tighter than scikit-learn's (`n_estimators=100`, `max_depth=None`, `min_samples_leaf=1`) to limit tree depth and batch size and require more bootstrap draws per leaf. Confirm them against the payload and runtime measurements in RF-T10.
 
 ## Privacy and result size
 
 Thresholds can expose feature ranges or rare values. A leaf label can reveal information about a small group. The minimum leaf size counts bootstrap draws, which can repeat the same record. Treat trees as potentially sensitive. The data limit for v0.1 is in the shared [privacy](../shared/implementation-plan.md#privacy) section.
 
-Batch size is bounded in [Tree size and cost](#6-tree-size-and-cost). Measure runtime and serialized bytes before setting limits.
+RF-T10 sets per-site runtime and result-size budgets and a whole-model size budget (OQ-RF5). Use pinned row and feature counts, planned participation, and tree settings to reject combinations outside the agreed pre-dispatch limits. Also check the encoded batch size on receipt before accepting it, and the encoded forest size before export. The node-size estimate is for planning. Validate the encoded-size bound against the
+actual transport encoding before using it to reject settings.
 
 ## Serialization for inference
 
 Export the forest in the [shared envelope](../shared/implementation-plan.md#model-output-format) (`formatVersion`, `modelType: "random-forest"`, `featureNames`, `training`) with one extra key, `trees`. A split stores a feature index, finite threshold, and two children. A leaf stores its majority class.
 
-Go left at or below the threshold and right otherwise. Predict the majority vote. Use class `0` for voting ties and leaf ties during training. This tie rule slightly favors class `0`, so RF-T9 should report class balance alongside accuracy. The fraction of class `1` votes is an uncalibrated score. Prediction needs only JSON and numeric comparisons.
+The package loader checks the shared envelope and requires a nonempty forest. Each tree
+belongs to a site listed as contributing, and every contributing site has one tree at each
+planned index. Each tree is a nonempty array of nodes. Node 0 is the root, node IDs are
+their array indices, and child references use those indices. Every other node is
+reachable from the root and has exactly one parent. Reject cycles, out-of-bounds children,
+branches over the configured depth, duplicate tree identities, and unknown node keys.
+A node is either a leaf with prediction 0 or 1 or a split with a valid feature index,
+finite threshold, and two distinct children.
 
-The [shared load and row checks](../shared/implementation-plan.md#model-output-format) apply (unknown version, wrong model type, wrong row length, non-finite values). Random forest adds: reject a malformed tree, meaning a child index that does not exist, a cycle, a feature index outside `featureNames`, a non-finite threshold, or a leaf prediction other than `0` or `1`.
+### Tree JSON schema
 
-### Tree JSON Schema
+This small example uses one tree per site and explicit shared settings for the run.
 
 ```json
 {
   "formatVersion": 1,
   "modelType": "random-forest",
-  "featureNames": ["age", "bmi", "smoker"],
+  "featureNames": ["age"],
   "training": {
-    "runId": "run-2026-11-23-01",
+    "runId": "run-2026-11-29-01",
     "hyperparameters": {
-      "nTrees": 20,
-      "maxDepth": 8,
-      "minSamplesLeaf": 5,
-      "maxFeatures": "sqrt",
-      "seed": 42,
-      "minParticipants": 2
+      "nTrees": 1, "maxDepth": 8, "minSamplesLeaf": 5, "maxFeatures": "sqrt",
+      "seed": 42, "minParticipants": 2, "roundTimeoutMs": 60000, "maxRoundRetries": 2
     },
     "voting": "equalPerTree",
-    "participation": [
-      { "round": 1, "sites": ["site_01", "site_02"], "missing": ["site_03"] }
-    ],
+    "participation": [{ "round": 1, "sites": ["a", "b"], "missing": ["c"] }],
     "warnings": [],
-    "trainedAt": "2026-11-23T10:00:00Z"
+    "trainedAt": "2026-11-29T10:00:00Z"
   },
   "trees": [
     {
-      "siteId": "site_01",
-      "treeIndex": 0,
+      "siteId": "a", "treeIndex": 0,
       "nodes": [
-        {"nodeId": 0, "feature": 1, "threshold": 25.0, "left": 1, "right": 2},
+        {"nodeId": 0, "feature": 0, "threshold": 25, "left": 1, "right": 2},
         {"nodeId": 1, "leaf": true, "prediction": 0},
         {"nodeId": 2, "leaf": true, "prediction": 1}
       ]
+    },
+    {
+      "siteId": "b", "treeIndex": 0,
+      "nodes": [{"nodeId": 0, "leaf": true, "prediction": 1}]
     }
   ]
+}
+```
+
+Reference inference for a validated model and feature row. `score` is the fraction of
+class-1 votes used for ROC AUC. Ties go to class 0.
+
+```js
+function predict(model, row) {
+  let votes = 0;
+  for (const { nodes } of model.trees) {
+    let node = nodes[0];
+    while (!node.leaf) {
+      node = nodes[row[node.feature] <= node.threshold ? node.left : node.right];
+    }
+    votes += node.prediction;
+  }
+  const score = votes / model.trees.length;
+  return { score, prediction: score > 0.5 ? 1 : 0 };
 }
 ```
 
@@ -297,11 +320,11 @@ The [shared load and row checks](../shared/implementation-plan.md#model-output-f
 
 The [shared failure handling](../shared/implementation-plan.md#failure-handling) sets the policy: retries redeploy only the missing sites, the first valid result wins, and a run below `minParticipants` stops with an error and no model. This section adds what is specific to random forest. Training is one round, so there is no coordinator checkpoint. The saved unit is one site's tree batch.
 
-**Extra batch checks.** Besides the shared checks, a batch fails if it does not hold exactly `nTrees` trees, or if any tree is malformed (see [Serialization](#serialization-for-inference)), is deeper than `maxDepth`, or uses a feature index outside the shared feature order.
+**Extra batch checks.** Require the agreed feature order and exactly one tree at each index from 0 to `nTrees - 1` for the assigned site ID. Reject duplicate or missing indexes, mismatched site IDs, invalid trees, or depth over `maxDepth`. Apply the same tree checks during model load.
 
 **What "continue with the responders" means.** Once at least `minParticipants` sites returned valid batches, the forest holds the trees of the contributing sites. The model reports the missing sites in `training.participation`, and its tree count is the number of contributing sites times `nTrees`. Every tree has one vote, so a missing site removes its trees and its share of the vote.
 
-**Saved batches.** A saved batch is reused under the shared [fingerprint rule](../shared/implementation-plan.md#result-persistence): the schema, settings, seed, and input snapshot must match. Rows and bootstrap indexes never appear in saved batches.
+**Saved batches.** A saved batch is reused under the shared [fingerprint rule](../shared/implementation-plan.md#result-persistence): the shared work-function version, schema, settings, seed, and input snapshot must match. A change at one site invalidates only its batch when the other sites’ fingerprints are unchanged. Rows and bootstrap indexes never appear in saved batches.
 
 ## Dependencies
 
