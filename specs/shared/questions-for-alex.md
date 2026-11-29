@@ -88,6 +88,17 @@ have found is the compute group, so each site needs its own group (see
 | A13 | What audit trail does DCP keep of which jobs ran on a worker and what results they returned? | Hospitals will ask for an audit log of everything that left the site. | OQ11 | Open | |
 | A18 | Does DCP offer secure aggregation, or any way for the coordinator to see only the sum across sites? Does the scheduler see result payloads? | Newton-style training sends each site's gradient, Hessian, loss and row count. The Hessian contains weighted second moments of the site's design matrix. | OQ-LR5, OQ11 | Answered | 2026-11-25: Remote results lets workers send results to a secure third party. Otherwise DCP sees results along the way. Aggregate stats may be fine, so include them over the wire for now. Privacy review with Alex the following week. |
 
+## Spec review follow-ups (2026-11-29)
+
+Raised in the team's spec review. A2 (sending a task to one specific worker without a compute
+group per site) was raised again and is still open.
+
+| # | Question | Why it matters | Related | Status | Answer |
+|---|---|---|---|---|---|
+| A19 | Do you agree that every package DCP run, including v0.1 on public data, should keep rows on each site with remote data? This replaces your earlier advice to send rows with the slices in v0.1. | It decides the v0.1 scope and needs one compute group per site. | OQ12, OQ13 | Open | |
+| A20 | Is there a size limit on what a worker can send back? A Newton result is about 43,000 numbers at 292 features, and a large random forest batch may reach 12 to 21 MB. | Sets the method switch threshold and the random forest size limits. | OQ7, OQ-LR8, OQ-RF5 | Open | |
+| A21 | Is there a time limit per slice? | A FedAvg slice runs several local epochs, so a large site takes much longer than a Newton slice. | OQ7 | Open | |
+
 ## Networking: different Wi-Fi, the showcase venue, and hospitals
 
 Background (2026-11-19): DCP traffic (scheduler, jobs, payments, workers) goes over the internet,

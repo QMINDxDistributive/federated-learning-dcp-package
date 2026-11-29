@@ -44,10 +44,11 @@ round count against what each site reveals:
 | Tolerates a missing site mid-round | Poorly (step is wrong for the full objective) | Well (weighted average of responders) |
 
 The methods are **interchangeable aggregation options inside one implementation**, not two
-separate builds (team decision, 2026-11-04). **Newton-style is the default**
+separate builds (team decision, 2026-11-04). **Newton-style is preferred by default**
 ([0002](../decisions/0002-newton-default-method.md)): it needs the fewest rounds, equals pooled training, and has no learning
-rate to tune. FedAvg stays fully supported for high-dimensional data, where a Newton update
-would be larger than a site's data, or when stricter privacy is needed. Both are tested
+rate to tune. The default `method: "auto"` switches to FedAvg when there are more features
+than [`maxNewtonFeatures`](implementation-plan.md#automatic-method-selection) (**Proposed**,
+threshold open in OQ-LR8). FedAvg is also the choice when stricter privacy is needed. Both are tested
 against each other and against a centralized baseline.
 
 ## Users
@@ -115,6 +116,8 @@ What logistic regression delivers in each [shared release](../shared/summary.md#
 | v0.1 | Work function steps (`siteStats`, `newtonSiteStep`, `fedavgSiteStep`), aggregation (`newtonUpdate`, `fedavgUpdate`, convergence), model export. Tested with the local runner. Any bundled DCP loop must use the site-local data path |
 | v0.2 | Per-round checkpoints and resume on top of the shared result saving, if not done in v0.1 |
 
+FedAvg stays in v0.1. Checkpoints and resume may move to v0.2 (2026-11-29 team review).
+
 ## Constraints
 
 Beyond the [shared constraints](../shared/summary.md#constraints):
@@ -136,13 +139,14 @@ Beyond the [shared constraints](../shared/summary.md#constraints):
 ## Inputs
 
 **Hyperparameters common to both methods:** `method`, `l2`, `fitIntercept`, `standardize`,
-`maxRounds`, `tolerance`, `minSiteRows`, `siteSizeCheck`, `classWeight`, `siteShiftWarning`. Every
+`maxRounds`, `tolerance`, `minSiteRows`, `siteSizeCheck`, `classWeight`, `siteShiftWarning`.
+With `method: "auto"`, also `maxNewtonFeatures`. Every
 track also accepts the [shared settings](../shared/implementation-plan.md#hyperparameter-validation)
 (`minParticipants`, `roundTimeoutMs`, `maxRoundRetries`).
 
 **Newton-style only:** `damping`.
 
-**FedAvg only:** `learningRate`, `localEpochs`, `batchSize`, `proximalMu`.
+**FedAvg only:** `learningRate`, `localEpochs`, `batchSize`, `proximalMu`, `seed`.
 
 Full table with defaults and valid ranges: [implementation-plan.md](implementation-plan.md#how-hyperparameters-differ-between-methods).
 
@@ -177,7 +181,7 @@ Resolved on 2026-11-14 (decision records pending review):
 
 - OQ-LR1: Binary only. [0003](../decisions/0003-lr-scope-site-rules-class-weights.md)
 - OQ-LR2: Linear regression is a stretch goal after v0.1. [0003](../decisions/0003-lr-scope-site-rules-class-weights.md)
-- OQ-LR3: Newton-style is the default. [0002](../decisions/0002-newton-default-method.md)
+- OQ-LR3: Newton-style is preferred, with an automatic switch to FedAvg by feature count. [0002](../decisions/0002-newton-default-method.md)
 - OQ-LR4: `minSiteRows: "auto"` = max(50, numbers sent per round), plus `siteSizeCheck`. [0003](../decisions/0003-lr-scope-site-rules-class-weights.md)
 - OQ-LR5: Hessian sharing accepted for v0.1 public data; revisit before real patient data. [0003](../decisions/0003-lr-scope-site-rules-class-weights.md)
 - OQ-LR6: Retry, then proceed with responders if at least `minParticipants`, marking the round partial. [0003](../decisions/0003-lr-scope-site-rules-class-weights.md)
@@ -186,6 +190,7 @@ Still open:
 
 - OQ-LR7: How is real hospital data harmonized before training (shared data template,
   units, coding, missing values)?
+- OQ-LR8: What feature count should switch `method: "auto"` from Newton to FedAvg?
 
 The shared items for this track are [decision 0007](../decisions/0007-require-site-local-training-data.md)
 on site-local DCP and OQ13 on which release first ships the DCP loop.

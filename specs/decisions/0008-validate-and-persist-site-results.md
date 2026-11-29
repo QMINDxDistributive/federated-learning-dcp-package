@@ -27,7 +27,8 @@ outcomes for missing sites. A changed dataset may have the same row count and co
 Use per-site outcomes in stable order. The coordinator provides the track validator and
 persistence callback to the runner. The runner checks the response identity against its
 job, validates and durably saves the first valid result, and retries only pending sites.
-A matching, typed input error stops the run. The coordinator combines accepted results
+Pending sites are retried up to `maxRoundRetries` times, 3 by default to start with. A
+matching, typed input error stops the run. The coordinator combines accepted results
 under the track's participation rules.
 
 A remote site binds the job to an immutable local snapshot using an opaque snapshot

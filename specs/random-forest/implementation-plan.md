@@ -274,7 +274,7 @@ This small example uses one tree per site and explicit shared settings for the r
     "runId": "run-2026-11-29-01",
     "hyperparameters": {
       "nTrees": 1, "maxDepth": 8, "minSamplesLeaf": 5, "maxFeatures": "sqrt",
-      "seed": 42, "minParticipants": 2, "roundTimeoutMs": 60000, "maxRoundRetries": 2
+      "seed": 42, "minParticipants": 2, "roundTimeoutMs": 300000, "maxRoundRetries": 3
     },
     "voting": "equalPerTree",
     "participation": [{ "round": 1, "sites": ["a", "b"], "missing": ["c"] }],

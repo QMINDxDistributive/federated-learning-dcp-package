@@ -151,7 +151,12 @@ FedAvg:  max(50, d + 2)
 ```
 
 d counts the intercept. At 13 features (Fed-Heart-Disease, d = 14) the limit is 121 for
-Newton and 50 for FedAvg. An integer overrides it.
+Newton and 50 for FedAvg. An integer overrides it. At 30 features (d = 31) the Newton limit
+is 529.
+
+The limit follows the resolved method ([method selection](#automatic-method-selection)).
+When a site fails the Newton limit, the error also says that `method: "fedavg"` has a lower
+limit.
 
 `siteSizeCheck` decides what happens to a site below the limit: `"error"` (default) stops
 training in round 0, and `"warn"` logs a warning naming the site and trains anyway. Public
@@ -208,7 +213,8 @@ equals pooled training. Balancing each site by its own counts would give every s
 different objective. `"balanced"` matches scikit-learn's `class_weight="balanced"`.
 
 With weights, predicted probabilities are no longer calibrated to the real prevalence: a
-balanced model behaves as if both classes were equally common. Ranking metrics such as AUC
+balanced model behaves as if both classes were equally common. These probabilities are not
+real risks, and the user docs and the demo must say so. Ranking metrics such as AUC
 keep their meaning. The exported model records the weights used, so consumers know.
 
 ## Training rounds or aggregation
@@ -293,6 +299,22 @@ track global loss at β_t.
 
 `proximalMu` > 0 turns this into FedProx, a mitigation for non-IID sites. Default 0.
 
+#### Mini-batches and the seed
+
+When `batchSize` is not `null`, the order of rows in each local epoch comes from a random
+number generator seeded with `seed`. The generator lives inside the work function, as the
+[shared constraints](../shared/implementation-plan.md#work-function-constraints) require. The
+same data, settings and seed give the same batches. TODO: define the generator and how each
+site's and round's stream is derived from `seed`.
+
+#### Divergence
+
+A learning rate that is too high can make local training produce a β or loss that is not
+finite. The work function then returns the typed error `fedavg-diverged` in place of a
+payload. An identity-matched divergence error is terminal: the site is not treated as
+missing or retried, the run returns no model, and the error names the site and says to lower
+`learningRate`.
+
 #### How updates are aggregated
 
 ```
@@ -312,12 +334,15 @@ near the pooled optimum. Tests measure that gap.
 
 ### How hyperparameters differ between methods
 
-Defaults are **Agreed** ([0002](../decisions/0002-newton-default-method.md), [0003](../decisions/0003-lr-scope-site-rules-class-weights.md)). The FedAvg defaults (`learningRate`,
-`localEpochs`, `batchSize`) are starting points, to be tuned once the first test runs are in.
+Defaults are **Agreed** ([0002](../decisions/0002-newton-default-method.md), [0003](../decisions/0003-lr-scope-site-rules-class-weights.md)), except `method`, `maxNewtonFeatures`, `learningRate` and
+`seed`, which are **Proposed** changes from the 2026-11-29 team review. The FedAvg defaults
+(`learningRate`, `localEpochs`, `batchSize`) are starting points, to be tuned once the first
+test runs are in.
 
 | Hyperparameter | Applies to | Default | Valid values | Notes |
 |---|---|---|---|---|
-| `method` | Both | `"newton"` ([0002](../decisions/0002-newton-default-method.md)) | `"newton"`, `"fedavg"` | Selects the site step and coordinator update. Prefer `"fedavg"` when sites are smaller than the Newton payload (high d) or stricter privacy is needed |
+| `method` | Both | `"auto"` ([0002](../decisions/0002-newton-default-method.md)) | `"auto"`, `"newton"`, `"fedavg"` | Selects the site step and coordinator update. See [Automatic method selection](#automatic-method-selection). Choose `"fedavg"` when stricter privacy is needed |
+| `maxNewtonFeatures` | `method: "auto"` | TODO (OQ-LR8) | integer ≥ 1 | Largest feature count for which `"auto"` picks Newton |
 | `l2` | Both | 1.0 | Newton: > 0. FedAvg: ≥ 0 | Penalty on standardized coefficients, intercept excluded. Equals 1/C in scikit-learn |
 | `fitIntercept` | Both | `true` | boolean | |
 | `standardize` | Both | `true` | boolean | If `false`, round 0 still runs for validation, but μ = 0 and σ = 1 |
@@ -328,10 +353,11 @@ Defaults are **Agreed** ([0002](../decisions/0002-newton-default-method.md), [00
 | `classWeight` | Both | `null` | `null`, `"balanced"`, or `{ "0": w₀, "1": w₁ }` with w > 0 | See [Class weights](#class-weights) |
 | `siteShiftWarning` | Both | 3 (**Proposed**) | `null` or number > 0 | Warn-only threshold, in standard deviations. See [Site shift check](#site-shift-check) |
 | `damping` | Newton | 0 | number ≥ 0 | Starting value. Adjusted automatically |
-| `learningRate` | FedAvg | 0.1 | number > 0 | Step size of local gradient descent |
+| `learningRate` | FedAvg | 1.0 | number > 0 | Step size of local gradient descent. See [Learning rate default](#learning-rate-default) |
 | `localEpochs` | FedAvg | 5 | integer ≥ 1 | Local passes per round |
 | `batchSize` | FedAvg | `null` (full batch) | `null` or integer ≥ 1 | |
 | `proximalMu` | FedAvg | 0 | number ≥ 0 | FedProx term. 0 = plain FedAvg |
+| `seed` | FedAvg | 0 | integer ≥ 0 | Seeds mini-batch order. No effect with full batches. See [Mini-batches and the seed](#mini-batches-and-the-seed) |
 
 Every track also accepts the [shared settings](../shared/implementation-plan.md#hyperparameter-validation)
 `minParticipants`, `roundTimeoutMs` and `maxRoundRetries`. The logistic regression default for
@@ -343,9 +369,38 @@ Rules:
 - The [shared validation rules](../shared/implementation-plan.md#hyperparameter-validation) apply:
   checked on the coordinator before any job is deployed, unknown keys are an error, and a
   hyperparameter for the other method (e.g. `learningRate` with `method: "newton"`) is an error
-  (LR-R3).
+  (LR-R3). With `"auto"`, this rule applies to the
+  [resolved method](#automatic-method-selection).
 - Same name, same meaning: `l2` and `tolerance` mean the same thing in both methods
   because both optimize the same objective.
+
+#### Learning rate default
+
+Raised from 0.1 after the 2026-11-29 team review. In a synthetic test (4 non-IID sites sized
+like Fed-Heart-Disease, 13 features, 5 local epochs), 0.1 did not converge within 100 rounds
+and 1.0 converged in 29 to 65
+([Henrique's feedback](../feedback/henrique-logistic-regression.md)). Confirm on real data
+once FedAvg is built.
+
+#### Automatic method selection
+
+**Proposed** (2026-11-29 team review). With `method: "auto"`, the coordinator picks the method
+before any job is deployed, from the number of features in the site metadata:
+
+- at most `maxNewtonFeatures` features: Newton;
+- more than `maxNewtonFeatures` features: FedAvg.
+
+TODO (OQ-LR8): choose the default `maxNewtonFeatures`. `"auto"` cannot ship until it is set.
+For scale, Newton needs 121 rows per site at 13 features and 529 at 30
+([site size rule](#site-size-rule)).
+
+- An explicit `"newton"` or `"fedavg"` is never switched.
+- The resolved method decides which hyperparameters are allowed, whether `l2` must be above
+  0, and the `maxRounds` and `minSiteRows` defaults.
+- The model records the resolved method in `training.method` and
+  `training.hyperparameters`.
+- The switch uses the feature count only. A site that is too small is still handled by
+  `siteSizeCheck`.
 
 ## Model output format
 
@@ -412,7 +467,8 @@ retries redeploy only the missing sites, the first valid result wins, and a run 
 logistic regression.
 
 **Extra result checks.** Besides the shared checks, a site result also fails if it has the wrong
-length for its method, or reports an n_k different from round 0.
+length for its method, or reports an n_k different from round 0. A FedAvg
+[divergence error](#divergence) stops the run.
 
 **What "continue with the responders" means** once at least `minParticipants` sites returned:
 
@@ -475,12 +531,12 @@ persistence mechanics, worker script, remote data loader) are in the
 |---|---|---|---|---|---|---|
 | 1 | `lr/math`: stable sigmoid and log loss, Cholesky solve | Both | R1 | v0.1 | TODO | Prototype |
 | 2 | Reference fixtures (centralized fits) for tests | Both | LR-R1 | v0.1 | TODO | Prototype (`test/fixtures/`) |
-| 3 | **Work function:** `siteStats`, `newtonSiteStep`, `fedavgSiteStep` (with class weights), `stage` dispatch | Both | R1, R6 | v0.1 | TODO | Prototype (Newton only) |
+| 3 | **Work function:** `siteStats`, `newtonSiteStep`, `fedavgSiteStep` (with class weights), `stage` dispatch, seeded mini-batches, divergence error | Both | R1, R6 | v0.1 | TODO | Prototype (Newton only) |
 | 4 | **Aggregation:** stats → μ, σ, N, class weights and site validation (incl. site size rule and site shift check); `newtonUpdate` with damping; `fedavgUpdate`; convergence check | Both | R1, LR-R1 | v0.1 | TODO | Prototype (Newton only) |
-| 5 | `lr/hyperparameters`: defaults (incl. `classWeight`, `minSiteRows: "auto"`, `siteSizeCheck`), validation, cross-method rejection | Both | R2, LR-R3 | v0.1 | TODO | Prototype |
+| 5 | `lr/hyperparameters`: defaults (incl. `classWeight`, `minSiteRows: "auto"`, `siteSizeCheck`, `seed`), automatic method selection, validation, cross-method rejection | Both | R2, LR-R3 | v0.1 | TODO | Prototype |
 | 6 | Unstandardize, export, `predictProba` | Both | R4, R5, LR-R2 | v0.1 | TODO | Prototype |
 | 7 | Per-method partial-participation rules (Newton partial round, FedAvg average), on shared S6 | Both | R8 | With shared S3 | TODO | Not started |
-| 8 | Per-round checkpoint and resume (LR fields), on shared S7 | Both | R9 | With shared S3 | TODO | Not started |
+| 8 | Per-round checkpoint and resume (LR fields), on shared S7 | Both | R9 | With shared S3; may move to v0.2 | TODO | Not started |
 | 9 | Stretch: linear regression for continuous targets (DAPSA, PASI). One-round closed form reusing the Newton plumbing ([0003](../decisions/0003-lr-scope-site-rules-class-weights.md)) | Newton | R1 | After v0.1 | TODO | Not started |
 
 ## Owners

@@ -17,6 +17,10 @@ Workers received a loopback URL through DCP, fetched rows on their own machines,
 logistic regression aggregates. Alex later clarified that DCP can see ordinary result payloads
 in transit ([A18](../shared/questions-for-alex.md#trust-and-governance)).
 
+0001 followed advice from Alex Salgo (Distributive), with Dan's agreement, to skip remote data
+in v0.1. This record reverses that advice, so confirm it with Distributive before accepting
+([A19](../shared/questions-for-alex.md#spec-review-follow-ups-2026-11-29)).
+
 ## Options considered
 
 | Option | Benefit | Cost |

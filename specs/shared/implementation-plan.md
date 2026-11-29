@@ -109,8 +109,8 @@ where they differ:
 | Setting | Meaning | Valid values | Default |
 |---|---|---|---|
 | `minParticipants` | Fewest sites that must return a valid result in a round for the run to continue (R8) | integer 1 to K | LR: K (all sites). RF: 2, **Proposed** (OQ-RF3) |
-| `roundTimeoutMs` | How long to wait for one attempt of a round before redeploying the missing sites | integer > 0 | TODO, after job latency is measured ([S-E2](test-plan.md#dcp-end-to-end-tests)). The prototype runner uses 60 000 ms; LR settings separately show 300 000 ms. The runner must use the resolved value |
-| `maxRoundRetries` | Redeployments of the sites still missing after a timeout or failed result | integer ≥ 0 | 2 |
+| `roundTimeoutMs` | How long to wait for one attempt of a round before redeploying the missing sites | integer > 0 | 300 000 (5 minutes) until job latency is measured ([S-E2](test-plan.md#dcp-end-to-end-tests)). The runner must use the resolved value. The prototype runner (`src/runners/dcp.js`) still defaults to 60 000 |
+| `maxRoundRetries` | Redeployments of the sites still missing after a timeout or failed result | integer ≥ 0 | 3 to start ([0008](../decisions/0008-validate-and-persist-site-results.md)). The prototype still defaults to 2 |
 
 K is the number of sites. A round uses one job per targeted site, before cache hits and retries.
 
@@ -253,7 +253,7 @@ hold its rows. Every algorithm here needs each site exactly once per round.
 |---|---|
 | Slice input | A remote loopback URL for the pinned site snapshot |
 | Slice arguments | `runId`, `round`, `stage`, `siteId`, `snapshotId`, and track arguments |
-| Slice result | Strict JSON with those identity fields and either `payload` (track schema) or `error` (an allowlisted site-data code) |
+| Slice result | Strict JSON with those identity fields and either `payload` (track schema) or `error` (an allowlisted site-data or track error code) |
 | Jobs per run | Up to K initial jobs per round before cache hits, plus retries for pending sites. LR has a stats round and may have a final evaluation round |
 | Payment | A fixed DCC offer per slice (`dccPerSlice`, default 1), because the market price has no per-slice ceiling. A run costs about K × rounds × `dccPerSlice` plus retries |
 
@@ -344,11 +344,15 @@ Rules for every track (R8, R9):
 1. **Validate on arrival.** The runner checks run, round, stage, site and snapshot identity
    and calls the track validator. Transport failures and invalid results leave the site pending.
    An identity-matched, well-formed site-data error for invalid shape, values, labels,
-   or a violated track data rule is terminal and returns no model. A worker that cannot
+   or a violated track data rule is terminal and returns no model. A track can add its own
+   terminal error codes to the allowlist ([logistic regression: FedAvg
+   divergence](../logistic-regression/implementation-plan.md#divergence)). A worker that cannot
    confirm the required site or snapshot returns a retryable failure.
 2. **Retries.** Each attempt starts a round deadline of `roundTimeoutMs`. The runner saves
    valid results as they arrive, then redeploys only pending sites up to `maxRoundRetries`
-   times. Expired attempts are closed and their late results are ignored.
+   times. Expired attempts are closed and their late results are ignored. A round therefore
+   waits at most `roundTimeoutMs` × (1 + `maxRoundRetries`) for a site, which is 20 minutes
+   with the defaults. Then the participation rule below applies.
 3. **First saved valid result wins.** For a matching run, round and site, a duplicate cannot
    replace a saved result or count towards participation. A save failure is surfaced to the
    caller. An unsaved result is not accepted for aggregation.

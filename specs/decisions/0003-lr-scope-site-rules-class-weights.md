@@ -87,7 +87,8 @@ Also agreed on 2026-11-14 (previously **Proposed** in the implementation plan):
 - Both methods minimize the same objective (summed log loss + L2, intercept unpenalized).
 - Round 0 federated standardization and validation.
 - Newton damping: reject a step that raised the loss, adjust damping by factors of 10.
-- FedAvg defaults (`learningRate` 0.1, `localEpochs` 5, full batch) as starting points to tune.
+- FedAvg defaults (`learningRate` 1.0, raised from 0.1 on 2026-11-29; `localEpochs` 5; full
+  batch; `seed` 0) as starting points to tune.
 - No runtime dependencies. The [dependency policy](../shared/dependencies.md) requires a
   record only to add one, so no separate record is written.
 - One DCP job per site per round (Alex, 2026-11-05).
@@ -99,6 +100,10 @@ stable round-0 moments, fixes preprocessing to the round-0 cohort, and compares 
 losses only when participation matches. It adds a positive damping floor and requires final
 loss and checkpoint state to refer to the evaluated coefficients. The tests cover rejection
 at the round cap, changed participation, and checkpoint continuation.
+
+The 2026-11-29 team review also adds the FedAvg `seed` setting, a terminal error when FedAvg
+diverges, and a requirement that docs and the demo say class-weighted probabilities are not
+real risks.
 
 ## Consequences
 

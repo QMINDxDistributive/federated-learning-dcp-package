@@ -59,6 +59,7 @@ specs/
     summary.md
     implementation-plan.md
     test-plan.md
+  feedback/                       Teammate reviews of the specs
   decisions/                      Decision records
     README.md                     How to record decisions, and the index
     template.md                   Decision record template
@@ -85,7 +86,7 @@ Status values: `Skeleton` → `Draft` → `In review` → `Approved`. See `CONTR
 | `specs/shared/open-questions.md` | Everyone | Skeleton |
 | `specs/logistic-regression/summary.md` | Theo, TODO: second team member | Draft |
 | `specs/logistic-regression/implementation-plan.md` | Theo, TODO: second team member | Draft |
-| `specs/logistic-regression/test-plan.md` | Theo, TODO: second team member | Draft |
+| `specs/logistic-regression/test-plan.md` | Theo, TODO: second team member | In review |
 | `specs/random-forest/summary.md` | Nate, Mohsan, Ivan | Draft |
 | `specs/random-forest/implementation-plan.md` | Nate, Mohsan, Ivan | Draft |
 | `specs/random-forest/test-plan.md` | Nate, Mohsan, Ivan | Draft |

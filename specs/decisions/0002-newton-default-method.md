@@ -51,10 +51,20 @@ and the Hessian privacy concern does not apply to v0.1, which uses public data o
 recommended choice when sites are smaller than the Newton payload (high d) or when stricter
 privacy is needed.
 
+## Team review (2026-11-29)
+
+- Add an automatic switch from Newton to FedAvg based on the number of features
+  ([method selection](../logistic-regression/implementation-plan.md#automatic-method-selection)).
+  The threshold is open (OQ-LR8).
+- Do not accept this record until LR-E3 has recorded time per round for both methods. The
+  [November 17 test record](0004-remote-data-on-site-laptops.md#end-to-end-test-2026-11-17)
+  gives no round times, so check the run itself.
+
 ## Consequences
 
-- `method` defaults to `"newton"`. The default `l2` (1.0) is already > 0, so the default
-  configuration is valid for Newton.
+- `method` defaults to `"auto"`, which picks Newton unless there are more features than
+  `maxNewtonFeatures` (see [Team review](#team-review-2026-11-29)). The default `l2` (1.0) is
+  already > 0, so the default configuration is valid for Newton.
 - LR-E3 (time per round) and LR-Q6 (rounds to converge) now **check** this choice instead of
   making it. Revisit if FedAvg turns out faster end to end, and before any real patient data
   is used (Hessian privacy, see [0003](0003-lr-scope-site-rules-class-weights.md)).

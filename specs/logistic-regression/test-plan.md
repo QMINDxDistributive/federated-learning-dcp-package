@@ -193,9 +193,16 @@ Result schema and checks for row contents in remote DCP traffic are
 - [ ] LR-F2: Weighted average uses n_k. Sites of 10 and 1000 rows weight 10:1000
 - [ ] LR-F3: Local objective uses λ/(2N), so the weighted objective equals L(β)/N (checked numerically)
 - [ ] LR-F4: `proximalMu` = 0 gives identical results to code without the proximal term
-- [ ] LR-F5: Mini-batch mode with a fixed seed is reproducible
+- [ ] LR-F5: Mini-batch mode with a fixed `seed` is reproducible
 - [ ] LR-F6: Unequal site sizes (Fed-Heart-Disease: 303 vs 46) converge, and the gap to pooled is reported
 - [ ] LR-F7: At the update limit, final loss is evaluated at the exported FedAvg coefficients and recorded with contributor IDs
+- [ ] LR-F8: A `learningRate` high enough to give a non-finite result stops the run with an error that names the site and says to lower `learningRate`. No retry, no model
+
+## Method selection tests
+
+- [ ] LR-M1: `method: "auto"` picks Newton at `maxNewtonFeatures` features and FedAvg at one more. The model records the resolved method
+- [ ] LR-M2: An explicit `"newton"` or `"fedavg"` is never switched
+- [ ] LR-M3: With `"auto"`, a hyperparameter for the method not chosen is rejected before dispatch (LR-R3)
 
 ## Class weight tests
 
@@ -227,7 +234,7 @@ Result schema and checks for row contents in remote DCP traffic are
 
 - **Local gate:** apply the [shared local gate](../shared/test-plan.md#passfail-criteria)
   and run the applicable LR unit, integration, invalid-input, partial-participation,
-  recovery, class weight, site size and site shift tests for both methods.
+  recovery, class weight, site size, site shift and method selection tests for both methods.
 - **DCP gate:** apply the shared remote gate to both methods and record LR-E3 timings.
 - **Newton-style:** LR-Q1 and LR-Q2 pass (equal to pooled within 1e-6).
 - **FedAvg:** LR-Q3 passes, and the LR-Q4 and LR-Q6 results are written up to confirm or
