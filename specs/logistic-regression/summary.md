@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Theo, TODO: second team member (OQ1) |
 | Status | Draft |
-| Last updated | 2026-11-23 |
+| Last updated | 2026-11-29 |
 | Related | [implementation-plan.md](implementation-plan.md), [test-plan.md](test-plan.md), [shared summary](../shared/summary.md) |
 
 > This summary covers only what is specific to logistic regression. Users, non-goals shared with
@@ -92,7 +92,7 @@ How this track addresses R1–R10 (the logistic regression column of the
 | R4 | `train()` returns the model object in [Outputs](#outputs) |
 | R5 | [Model output format](implementation-plan.md#model-output-format): dependency-free `predictProba` |
 | R6 | [Data flow](implementation-plan.md#data-flow): only aggregates appear in results |
-| R7 | Deferred by [0001](../decisions/0001-v0-1-send-data-with-slices.md). Only the [loader](../shared/implementation-plan.md#data-flow) changes |
+| R7 | [Shared remote data design](../shared/implementation-plan.md#dcp-remote-data): one job per site per round |
 | R8 | [Failure handling](implementation-plan.md#failure-handling): per-method rules on top of the shared policy |
 | R9 | [Failure handling](implementation-plan.md#failure-handling): per-round checkpoint fields |
 | R10 | None. Uses the shared worker script |
@@ -112,9 +112,8 @@ What logistic regression delivers in each [shared release](../shared/summary.md#
 
 | Release | Logistic regression delivers |
 |---|---|
-| v0.1 | Work function steps (`siteStats`, `newtonSiteStep`, `fedavgSiteStep`), aggregation (`newtonUpdate`, `fedavgUpdate`, convergence), model export. Tested with the local runner. Data sent with slices |
+| v0.1 | Work function steps (`siteStats`, `newtonSiteStep`, `fedavgSiteStep`), aggregation (`newtonUpdate`, `fedavgUpdate`, convergence), model export. Tested with the local runner. Any bundled DCP loop must use the site-local data path |
 | v0.2 | Per-round checkpoints and resume on top of the shared result saving, if not done in v0.1 |
-| Later | Remote data loader (the prototype already runs it for the demo) |
 
 ## Constraints
 
@@ -150,7 +149,7 @@ Full table with defaults and valid ranges: [implementation-plan.md](implementati
 **Local data.** The [shared site data rules](../shared/implementation-plan.md#site-data) apply. In
 addition, this track needs:
 
-- no feature that is constant across all sites (its standard deviation would be 0);
+- when standardizing, no feature that is constant across all sites (its standard deviation would be 0);
 - at least `minSiteRows` rows per site ([site size rule](implementation-plan.md#site-size-rule)).
 
 Harmonization is covered in the [shared plan](../shared/implementation-plan.md#data-harmonization).
@@ -166,7 +165,7 @@ with the same payload for both methods:
 - `standardization` means and standard deviations used during training (for transparency);
 - `training.method`, `training.classWeights` (a class-weighted model's probabilities are not
   calibrated to the real prevalence), `training.rounds`, `training.converged`, and
-  `training.finalLoss`.
+  `training.finalLoss` and `training.finalLossSites` for the evaluated exported coefficients.
 
 Format and inference code: [implementation-plan.md](implementation-plan.md#model-output-format).
 
@@ -188,5 +187,5 @@ Still open:
 - OQ-LR7: How is real hospital data harmonized before training (shared data template,
   units, coding, missing values)?
 
-Most important shared items for this track: **[decision 0001](../decisions/0001-v0-1-send-data-with-slices.md)**
-(no remote data in v0.1) and **OQ13** (whether the DCP loop is in v0.1 or v0.2).
+The shared items for this track are [decision 0007](../decisions/0007-require-site-local-training-data.md)
+on site-local DCP and OQ13 on which release first ships the DCP loop.

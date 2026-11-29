@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Theo, TODO: second team member (OQ1) |
 | Status | Draft |
-| Last updated | 2026-11-23 |
+| Last updated | 2026-11-29 |
 | Related | [summary.md](summary.md), [implementation-plan.md](implementation-plan.md), [shared test plan](../shared/test-plan.md) |
 
 > This plan lists only tests of logistic regression's maths, payloads, and settings. Tests of
@@ -25,12 +25,12 @@ supplies:
 | Item | Value |
 |---|---|
 | Fixtures | Synthetic 3-site and 4-site splits with a fixed seed. BRFSS sample states for DCP runs. Fed-Heart-Disease for quality checks |
-| Result schema (S-L1, S-L4) | The keys and lengths in the [data flow table](implementation-plan.md#data-flow). Lengths depend only on d |
+| Result schema (S-L1, S-L4) | Shared result identity fields and the strict per-stage keys in the [data flow table](implementation-plan.md#data-flow). Array lengths depend only on d |
 | S-E1 tolerance | Newton: 1e-6 against the local runner. FedAvg: set per dataset after the first runs |
-| S-P1 | Default `minParticipants` is K, so the test lowers it |
+| S-P1 | Lower `minParticipants` and drop sites after round 0. A site still missing after round-0 retries stops the run |
 | S-C2 | A different `method` or any changed hyperparameter counts as changed settings |
 | S-V2 | Uses `learningRate` with `method: "newton"` and `damping` with `method: "fedavg"` |
-| S-V8 and round 0 | The error comes from round 0, before round 1, and names the site |
+| S-V8 and round 0 | The coordinator rejects mismatched feature metadata before dispatch and names the site |
 
 ## Test datasets
 
@@ -69,8 +69,8 @@ dataset after the first runs.
 | LR-U2 | Both | Log loss is stable when p rounds to 0 or 1 | R1 | Finite value |
 | LR-U3 | Newton | Cholesky solve matches a known 3×3 and a random 20×20 SPD system | R1 | Residual < 1e-10 |
 | LR-U4 | Newton | Cholesky on a non-SPD matrix throws a clear error | R1 | Error names the problem |
-| LR-U5 | Both | `siteStats` returns correct n, Σx, Σx², class counts on a hand-made 4-row table | R6 | Exact |
-| LR-U6 | Both | Coordinator μ, σ from per-site stats equal μ, σ of the pooled table | R1 | Within 1e-12 |
+| LR-U5 | Both | `siteStats` returns correct n, mean, centered sum of squares M2, and class counts on a hand-made 4-row table | R6 | Exact |
+| LR-U6 | Both | Coordinator μ, σ match a stable pooled calculation, including values `1e12` and `1e12 + 1` split across sites | R1 | Within 1e-12 |
 | LR-U7 | Both | Unstandardize: predictions with exported raw-scale coefficients equal predictions with standardized coefficients on standardized inputs | R5 | Within 1e-12 |
 
 Model save and load, and the dependency-free `predictProba` snippet, are covered by
@@ -84,7 +84,7 @@ without DCP (see [implementation plan](implementation-plan.md#modules-and-respon
 | ID | Method | Description | Req | Expected |
 |---|---|---|---|---|
 | LR-I1 | Both | Full run on a synthetic 3-site split converges | R1, R4 | `converged: true`, model returned |
-| LR-I3 | Both | Resume from a checkpoint at round 3 gives the same final model as an uninterrupted run | R9 | Within 1e-12 |
+| LR-I3 | Both | Resume from a checkpoint at round 3 and immediately before rejecting a Newton candidate. Compare the fitted payload against the uninterrupted run | R9 | Numeric fields match within 1e-12 |
 
 Determinism is [S-I2](../shared/test-plan.md#integration-tests). Differing feature names or order is
 [S-V8](../shared/test-plan.md#invalid-input-tests).
@@ -114,7 +114,7 @@ All must fail **before any training round is deployed**, with an error naming th
 | LR-V3 | FedAvg | `damping` passed with `method: "fedavg"` | LR-R3 |
 | LR-V4 | Newton | `l2: 0` with Newton | R2 |
 | LR-V5 | Both | Out-of-range values: negative `l2`, `maxRounds: 0`, `minParticipants` > K | R2 |
-| LR-V10 | Both | Constant feature across all sites (σ = 0) | R6 |
+| LR-V10 | Both | Constant feature across all sites with standardization enabled (σ = 0) | R6 |
 | LR-V11 | Both | Site below `minSiteRows` with `siteSizeCheck: "error"` (the default) | R6 |
 | LR-V12 | Both | `classWeight` with an unknown string, a missing class, or a weight ≤ 0 | R2, LR-R3 |
 
@@ -128,9 +128,9 @@ Use a local runner that can drop a chosen site in a chosen round.
 | ID | Method | Description | Req | Expected |
 |---|---|---|---|---|
 | LR-P1 | FedAvg | One of 4 sites missing in round 2 only | R8 | Completes. Round 2 averages 3 sites. Participation recorded |
-| LR-P2 | FedAvg | One site missing for every round | R8 | Completes. Result equals training on 3 sites |
+| LR-P2 | FedAvg | One site participates in round 0 and is missing for every update round | R8 | Matches a three-site update run with the same four-site preprocessing, weights, and N |
 | LR-P3 | Newton | One site missing in round 2, returns after a retry | R8 | Result identical to a run with no dropout |
-| LR-P4 | Newton | One site missing in round 2 after all retries, `minParticipants` = 3 | R8 | Completes. Round 2 marked `partial`. Final gap to pooled reported |
+| LR-P4 | Newton | One site missing in round 2 after all retries, `minParticipants` = 3 | R8 | Completes. Round 2 marked `partial`. Do not compare losses or infer convergence when the contributor set changes. Report the final gap to pooled |
 | LR-P6 | Both | Site returns a result of the wrong length for its method, or a changed n_k | R8 | Treated as a failed site, logged. (NaN is [S-P2](../shared/test-plan.md#partial-participation-tests)) |
 
 Falling below `minParticipants` is [S-P1](../shared/test-plan.md#partial-participation-tests).
@@ -169,10 +169,10 @@ clinical research: regulators expect this).
 
 | ID | Method | Description | Req | Expected |
 |---|---|---|---|---|
-| LR-L2 | Both | Result size is independent of n_k (run with n_k = 50 and 5000) | R6 | Same byte size |
+| LR-L2 | Both | Compare result dimensions at n_k = 50 and 5000 | R6 | Same keys and scalar count. Record bytes separately because JSON number widths vary |
 | LR-L3 | Both | Checkpoints contain only aggregates | R6, R9 | Schema check passes |
 
-Result schema, and the inline-mode search for row values, are
+Result schema and checks for row contents in remote DCP traffic are
 [S-L1 and S-L2](../shared/test-plan.md#data-locality-checks).
 
 ## Newton-style training tests
@@ -180,10 +180,10 @@ Result schema, and the inline-mode search for row values, are
 - [ ] LR-N1: g_k and H_k on a 5-row hand-computed example match expected values (exact to 1e-12)
 - [ ] LR-N2: Σ_k g_k and Σ_k H_k over any split equal g and H on the pooled data (aggregation is exact)
 - [ ] LR-N3: λ is added once at the coordinator. Splitting the same data into 1, 2 or 10 sites gives the same β
-- [ ] LR-N4: The intercept is not penalized
+- [ ] LR-N4: The intercept is unpenalized; with `fitIntercept: false` all coefficients are penalized
 - [ ] LR-N5: Converges in ≤ 10 rounds on Fed-Heart-Disease with default hyperparameters (Proposed)
-- [ ] LR-N6: Damping: a forced bad step (e.g. a huge starting β) is rejected and damping increases; training still converges
-- [ ] LR-N7: Reaching `maxRounds` returns a model with `converged: false`
+- [ ] LR-N6: A forced bad step from initial damping 0 is rejected; damping becomes positive and retry uses the last accepted reference
+- [ ] LR-N7: A one-update or final rejected-step run returns the accepted coefficients and objective evaluated at those coefficients. A capped run outside tolerance has `converged: false`
 - [ ] LR-N8: Near-separable data with small λ stays finite
 
 ## FedAvg tests
@@ -194,7 +194,7 @@ Result schema, and the inline-mode search for row values, are
 - [ ] LR-F4: `proximalMu` = 0 gives identical results to code without the proximal term
 - [ ] LR-F5: Mini-batch mode with a fixed seed is reproducible
 - [ ] LR-F6: Unequal site sizes (Fed-Heart-Disease: 303 vs 46) converge, and the gap to pooled is reported
-- [ ] LR-F7: Reaching `maxRounds` returns a model with `converged: false`
+- [ ] LR-F7: At the update limit, final loss is evaluated at the exported FedAvg coefficients and recorded with contributor IDs
 
 ## Class weight tests
 
@@ -224,10 +224,10 @@ Result schema, and the inline-mode search for row values, are
 
 **Proposed.** The track is done when:
 
-- **Shared tests:** every [shared test](../shared/test-plan.md#passfail-criteria) passes for both methods.
-- **Both methods:** all unit, integration, invalid-input, partial-participation, recovery,
-  data-locality, class weight, site size and site shift tests in this plan pass; LR-E3 timings
-  are recorded.
+- **Local gate:** apply the [shared local gate](../shared/test-plan.md#passfail-criteria)
+  and run the applicable LR unit, integration, invalid-input, partial-participation,
+  recovery, class weight, site size and site shift tests for both methods.
+- **DCP gate:** apply the shared remote gate to both methods and record LR-E3 timings.
 - **Newton-style:** LR-Q1 and LR-Q2 pass (equal to pooled within 1e-6).
 - **FedAvg:** LR-Q3 passes, and the LR-Q4 and LR-Q6 results are written up to confirm or
   revisit the Newton-style default ([0002](../decisions/0002-newton-default-method.md)).

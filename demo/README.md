@@ -57,12 +57,10 @@ pacing as a real run. Use it to rehearse.
 With a shared compute group in `demo/devices.json`, every job goes to that group; start a worker in
 it first (`npm run demo:worker`, or [dcp.work](https://dcp.work/) with the group set). See
 [DCP credentials](dcp-credentials.md#shared-compute-group-dcp--data-in-job-mode).
-This is real DCP: one job per state per round, paid in DCC. Each state's rows travel inside its job
-(decision 0001), so no compute groups are needed. This is Alex's advice for the showcase (see
-[questions for Alex](../specs/shared/questions-for-alex.md)): show federated training on DCP
-working, and say that in a real deployment the rows would stay on each site, which is what
-**DCP · machines** does. The dashboard and the results popup say this, and the run stats
-include the rows sent.
+This historical diagnostic sends the bundled public BRFSS sample rows inside each paid DCP
+job. Use **DCP · machines** for site-local training. The diagnostic is outside the proposed
+package contract and does not satisfy the locality gate in
+[decision 0007](../specs/decisions/0007-require-site-local-training-data.md).
 
 ## DCP across laptops (decision 0004)
 

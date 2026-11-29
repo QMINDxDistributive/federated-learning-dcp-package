@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Everyone |
 | Status | Skeleton |
-| Last updated | 2026-11-25 |
+| Last updated | 2026-11-29 |
 
 Add anything unknown here instead of guessing. When a question is resolved, set its
 status to `Resolved` and link the decision record in `specs/decisions/`.
@@ -22,13 +22,13 @@ Questions that need an answer from Distributive are collected in
 | OQ4 | What license will the public package use? | Shared | Repo setup | TODO | Open | |
 | OQ5 | What datasets will be used for development, testing, and model-quality checks? | Shared | Repo setup | TODO | Open | LR track proposal in the [LR test plan](../logistic-regression/test-plan.md#test-datasets) (2026-11-14); needs the random forest track's input |
 | OQ6 | How will the package be distributed publicly (package registry, source only, other)? | Shared | Repo setup | TODO | Open | |
-| OQ7 | What are the DCP worker runtime constraints (e.g. WASM, available APIs, memory, slice time limits)? | DCP | Repo setup | TODO | Open | |
+| OQ7 | What are the DCP worker runtime constraints (e.g. WASM, available APIs, memory, slice time and input/result byte limits)? | DCP | Repo setup | TODO | Open | |
 | OQ8 | What does DCP provide for local or mocked testing without a live network? | DCP / testing | Repo setup | TODO | Open | |
 | OQ9 | Who creates and manages compute groups, and how are workers authorized to join them? | DCP | Repo setup | TODO | In discussion | Alex, 2026-11-25: in dev, assume the compute groups we need exist. In production, Distributive would either set them up in advance or add a feature for it. Not a concern for the initial library. Compute groups are meant to be the trust mechanism for which work runs. See A1, A3, A11 in [questions-for-alex.md](questions-for-alex.md) |
 | OQ10 | What is the minimum worker participation for a training run to count as successful (R8)? | Shared | Repo setup | TODO | Open | |
-| OQ11 | Where are successful slice results persisted (R9), and who can access them? | Shared | Repo setup | TODO | In discussion | Alex, 2026-11-25: DCP sees results along the way unless the job uses Remote results, which sends them to a secure third party. Storage and access still to decide. See A18 in [questions-for-alex.md](questions-for-alex.md) |
-| OQ12 | Alex's email (2026-11-08) says v0 should not use remote data, so site data is sent over DCP. R6 and R7 still say training data never travels over DCP and that remote data is used. Do we rewrite R6/R7 for v0, and does per-site compute-group routing still matter for v0? | Shared / DCP | Team meeting 2026-11-08 | Theo | In discussion | [0001](../decisions/0001-v0-1-send-data-with-slices.md) (Proposed): v0.1 sends data with slices; R6/R7 deferred to the remote data release |
-| OQ13 | Which release adds remote data (v0.2 or later), and does the DCP loop ship in v0.1 or v0.2? (Alex: the loop "could even wait for v0.2".) | Shared / planning | Alex email | Theo | Open | |
+| OQ11 | Where are successful slice results persisted (R9), and who can access them? | Shared | Repo setup | TODO | In discussion | Alex, 2026-11-25: DCP sees results along the way unless the job uses Remote results, which sends them to a secure third party. Storage, access and retention remain open. [Decision 0008](../decisions/0008-validate-and-persist-site-results.md) proposes the reuse contract. See A18 in [questions-for-alex.md](questions-for-alex.md) |
+| OQ12 | Approve site-local remote data as the requirement for every package DCP run, including public fixtures. | Shared / DCP | Team meeting 2026-11-08 | Theo | In discussion | [0007](../decisions/0007-require-site-local-training-data.md) proposes replacing [0001](../decisions/0001-v0-1-send-data-with-slices.md), based on the [remote showcase](../decisions/0004-remote-data-on-site-laptops.md#end-to-end-test-2026-11-17) |
+| OQ13 | Does the site-local DCP loop ship in v0.1 or v0.2? | Shared / planning | Alex email | Theo | Open | The first DCP release must pass the [remote DCP gate](test-plan.md#passfail-criteria). |
 | OQ14 | How does a user choose the model type, and do both tracks share one `train` entry point? Today `src/index.js` exports only the logistic regression `train`. | Shared / API | Shared plan merge | TODO | Open | See [Public API](implementation-plan.md#public-api) |
 | OQ-LR1 | Binary logistic regression only, or also multiclass (softmax)? | Logistic regression | LR draft | Theo | Resolved | Binary only ([0003](../decisions/0003-lr-scope-site-rules-class-weights.md)) |
 | OQ-LR2 | Alex's outcome metrics include continuous scores (DAPSA, PASI). Does this track also need linear regression, or is that a separate track? | Logistic regression | Research summary | Theo | Resolved | Stretch goal after v0.1 ([0003](../decisions/0003-lr-scope-site-rules-class-weights.md)) |

@@ -8,6 +8,9 @@
 | Owners | Theo |
 | Affects | [shared summary](../shared/summary.md) R6, R7, R10; [shared implementation plan](../shared/implementation-plan.md#dcp-remote-data) (remote data, compute groups, worker setup script); [0001](0001-v0-1-send-data-with-slices.md); OQ12 |
 
+> [Decision 0007](0007-require-site-local-training-data.md) proposes applying this record’s
+> remote-data design to every package DCP run.
+
 ## Context
 
 [0001](0001-v0-1-send-data-with-slices.md) sends each site's rows inside its DCP slice. That
