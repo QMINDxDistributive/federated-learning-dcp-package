@@ -33,7 +33,7 @@
 
 Model tracks:
 
-- Logistic regression: Theo, TODO: second team member
+- Logistic regression: Theo (lead), Henrique, Lukas
 - Random forest: Nate, Mohsan, Ivan
 
 Example: if Theo changes `specs/shared/implementation-plan.md`, at least one of Nate,

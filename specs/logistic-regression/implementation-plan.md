@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Owner | Theo, TODO: second team member (OQ1) |
+| Owner | Theo (lead), Henrique, Lukas |
 | Status | Draft |
 | Last updated | 2026-11-29 |
 | Related | [summary.md](summary.md), [test-plan.md](test-plan.md), [shared implementation plan](../shared/implementation-plan.md) |
@@ -86,12 +86,12 @@ Files under `src/lr/`. The runners (`src/runners/`) are
 
 | Module | Responsibility | Used by (Newton / FedAvg / both) | Runs where | Owner |
 |---|---|---|---|---|
-| `lr/math.js` | Stable sigmoid and log loss, dot product, matrix-vector product, Cholesky solve of a small symmetric positive definite system | Both (Cholesky: Newton) | Worker and coordinator | TODO |
-| `lr/hyperparameters.js` | Defaults, validation, rejection of hyperparameters that do not apply to `method` | Both | Coordinator | TODO |
-| `lr/workFunction.js` | `siteStats`, `newtonSiteStep`, `fedavgSiteStep`, and the `stage` dispatch. Self-contained, as the [shared constraints](../shared/implementation-plan.md#work-function-constraints) require | Both | Worker | TODO |
-| `lr/coordinator.js` | Standardization from stats, `newtonUpdate`, `fedavgUpdate`, convergence check, damping, result validation | Both | Coordinator | TODO |
-| `lr/model.js` | Unstandardize coefficients, build the export object, `predictProba` | Both | Coordinator; inference anywhere | TODO |
-| `lr/train.js` | The training loop: round 0, then rounds until a stop rule fires | Both | Coordinator | TODO |
+| `lr/math.js` | Stable sigmoid and log loss, dot product, matrix-vector product, Cholesky solve of a small symmetric positive definite system | Both (Cholesky: Newton) | Worker and coordinator | Lukas |
+| `lr/hyperparameters.js` | Defaults, validation, rejection of hyperparameters that do not apply to `method` | Both | Coordinator | Lukas |
+| `lr/workFunction.js` | `siteStats`, `newtonSiteStep`, `fedavgSiteStep`, and the `stage` dispatch. Self-contained, as the [shared constraints](../shared/implementation-plan.md#work-function-constraints) require | Both | Worker | Lukas (Newton), Henrique (FedAvg) |
+| `lr/coordinator.js` | Standardization from stats, `newtonUpdate`, `fedavgUpdate`, convergence check, damping, result validation | Both | Coordinator | Lukas (Newton), Henrique (FedAvg) |
+| `lr/model.js` | Unstandardize coefficients, build the export object, `predictProba` | Both | Coordinator; inference anywhere | Lukas |
+| `lr/train.js` | The training loop: round 0, then rounds until a stop rule fires | Both | Coordinator | Unassigned |
 
 The site steps are **pure** (no DCP, no I/O), so integration tests run all rounds in one process
 with the local runner.
@@ -529,20 +529,21 @@ persistence mechanics, worker script, remote data loader) are in the
 
 | # | Task | Method | Requirement IDs | Release | Owner | Status |
 |---|---|---|---|---|---|---|
-| 1 | `lr/math`: stable sigmoid and log loss, Cholesky solve | Both | R1 | v0.1 | TODO | Prototype |
-| 2 | Reference fixtures (centralized fits) for tests | Both | LR-R1 | v0.1 | TODO | Prototype (`test/fixtures/`) |
-| 3 | **Work function:** `siteStats`, `newtonSiteStep`, `fedavgSiteStep` (with class weights), `stage` dispatch, seeded mini-batches, divergence error | Both | R1, R6 | v0.1 | TODO | Prototype (Newton only) |
-| 4 | **Aggregation:** stats → μ, σ, N, class weights and site validation (incl. site size rule and site shift check); `newtonUpdate` with damping; `fedavgUpdate`; convergence check | Both | R1, LR-R1 | v0.1 | TODO | Prototype (Newton only) |
-| 5 | `lr/hyperparameters`: defaults (incl. `classWeight`, `minSiteRows: "auto"`, `siteSizeCheck`, `seed`), automatic method selection, validation, cross-method rejection | Both | R2, LR-R3 | v0.1 | TODO | Prototype |
-| 6 | Unstandardize, export, `predictProba` | Both | R4, R5, LR-R2 | v0.1 | TODO | Prototype |
-| 7 | Per-method partial-participation rules (Newton partial round, FedAvg average), on shared S6 | Both | R8 | With shared S3 | TODO | Not started |
-| 8 | Per-round checkpoint and resume (LR fields), on shared S7 | Both | R9 | With shared S3; may move to v0.2 | TODO | Not started |
-| 9 | Stretch: linear regression for continuous targets (DAPSA, PASI). One-round closed form reusing the Newton plumbing ([0003](../decisions/0003-lr-scope-site-rules-class-weights.md)) | Newton | R1 | After v0.1 | TODO | Not started |
+| 1 | `lr/math`: stable sigmoid and log loss, Cholesky solve | Both | R1 | v0.1 | Lukas | Prototype |
+| 2 | Reference fixtures (centralized fits) for tests | Both | LR-R1 | v0.1 | Lukas | Prototype (`test/fixtures/`) |
+| 3 | **Work function:** `siteStats`, `newtonSiteStep`, `fedavgSiteStep` (with class weights), `stage` dispatch, seeded mini-batches, divergence error | Both | R1, R6 | v0.1 | Lukas (Newton), Henrique (FedAvg) | Prototype (Newton only) |
+| 4 | **Aggregation:** stats → μ, σ, N, class weights and site validation (incl. site size rule and site shift check); `newtonUpdate` with damping; `fedavgUpdate`; convergence check | Both | R1, LR-R1 | v0.1 | Lukas (Newton), Henrique (FedAvg) | Prototype (Newton only) |
+| 5 | `lr/hyperparameters`: defaults (incl. `classWeight`, `minSiteRows: "auto"`, `siteSizeCheck`, `seed`), automatic method selection, validation, cross-method rejection | Both | R2, LR-R3 | v0.1 | Lukas | Prototype |
+| 6 | Unstandardize, export, `predictProba` | Both | R4, R5, LR-R2 | v0.1 | Lukas | Prototype |
+| 7 | Per-method partial-participation rules (Newton partial round, FedAvg average), on shared S6 | Both | R8 | With shared S3 | Unassigned | Not started |
+| 8 | Per-round checkpoint and resume (LR fields), on shared S7 | Both | R9 | With shared S3; may move to v0.2 | Unassigned | Not started |
+| 9 | Stretch: linear regression for continuous targets (DAPSA, PASI). One-round closed form reusing the Newton plumbing ([0003](../decisions/0003-lr-scope-site-rules-class-weights.md)) | Newton | R1 | After v0.1 | Unassigned | Not started |
+| 10 | Quality checks and the Newton against FedAvg comparison (LR-Q1 to LR-Q10, LR-E3), after tasks 3 and 4 | Both | R1, R3, LR-R1 | v0.1 | Lisa | Not started |
 
 ## Owners
 
 | Area | Owner(s) |
 |---|---|
-| Newton-style training | TODO |
-| FedAvg | TODO |
-| Shared logistic regression components | TODO |
+| Newton-style training | Lukas |
+| FedAvg | Henrique |
+| Shared logistic regression components | Lukas |

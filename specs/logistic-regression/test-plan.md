@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Owner | Theo, TODO: second team member (OQ1) |
+| Owner | Theo (lead), Henrique, Lukas |
 | Status | In review |
 | Last updated | 2026-11-29 |
 | Related | [summary.md](summary.md), [implementation-plan.md](implementation-plan.md), [shared test plan](../shared/test-plan.md) |

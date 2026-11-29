@@ -407,28 +407,42 @@ open (OQ11). See [decision 0008](../decisions/0008-validate-and-persist-site-res
 
 ## Work breakdown
 
-Shared tasks, in Alex's order. Track tasks are in each track plan.
+Shared tasks, in Alex's order. Track tasks are in each track plan. Owners were assigned at the
+2026-11-29 team review.
 
-| # | Task | Requirement IDs | Release | Status |
-|---|---|---|---|---|
-| S1 | Local runner: all rounds in one process, no DCP | R1, R4 | v0.1 | Prototype (`src/runners/local.js`) |
-| S2 | Runners take the work function as an input, so both tracks reuse them | R1, R3 | v0.1 | Not started |
-| S3 | DCP runner: one job per site per round, result events, timeouts, retries | R3 | v0.1 or v0.2 (OQ13) | Prototype (`src/runners/dcp.js`) |
-| S4 | Settings validation shared rules and the shared settings | R2 | v0.1 | Not started |
-| S5 | Model envelope, `load`, and `predict` checks | R4, R5 | v0.1 | Not started |
-| S6 | Partial participation (`minParticipants`) | R8 | With S3 | Not started |
-| S7 | Result persistence with fingerprints, and checkpoint support | R9 | With S3 | Not started |
-| S8 | Site agent and join flow | R10 | Showcase | Prototype (`fl-agent.js`, `demo/`) |
-| S9 | Remote data loader | R6, R7 | With S3 ([0007](../decisions/0007-require-site-local-training-data.md)) | Prototype for the demo ([0004](../decisions/0004-remote-data-on-site-laptops.md)) |
-| S10 | Public API and model-type selection | R4 | v0.1 | Not started (OQ14) |
+| # | Task | Requirement IDs | Release | Owner | Status |
+|---|---|---|---|---|---|
+| S1 | Local runner: all rounds in one process, no DCP | R1, R4 | v0.1 | Unassigned | Prototype (`src/runners/local.js`) |
+| S2 | Runners take the work function as an input, so both tracks reuse them | R1, R3 | v0.1 | Theo | Not started |
+| S3 | DCP runner: one job per site per round, result events, timeouts, retries | R3 | v0.1 or v0.2 (OQ13) | Unassigned | Prototype (`src/runners/dcp.js`) |
+| S4 | Settings validation shared rules and the shared settings | R2 | v0.1 | Lisa | Not started |
+| S5 | Model envelope, `load`, and `predict` checks | R4, R5 | v0.1 | Lisa | Not started |
+| S6 | Partial participation (`minParticipants`) | R8 | With S3 | Unassigned | Not started |
+| S7 | Result persistence with fingerprints, and checkpoint support | R9 | With S3 | Unassigned | Not started |
+| S8 | Site agent and join flow | R10 | Showcase | Unassigned | Prototype (`fl-agent.js`, `demo/`) |
+| S9 | Remote data loader | R6, R7 | With S3 ([0007](../decisions/0007-require-site-local-training-data.md)) | Unassigned | Prototype for the demo ([0004](../decisions/0004-remote-data-on-site-laptops.md)) |
+| S10 | Public API and model-type selection | R4 | v0.1 | Theo | Not started (OQ14) |
+| T | Shared test suite ([shared test plan](test-plan.md)), growing as shared code lands | R1 to R10 | v0.1 | Lisa | Not started |
+
+### Spec follow-ups
+
+| # | Task | Open questions | Owner |
+|---|---|---|---|
+| P3 | Settle language, license, distribution, minimum participation, result storage, DCP loop release and public API | OQ3, OQ4, OQ6, OQ10, OQ11, OQ13, OQ14 | Everyone |
+| P4 | Settle random forest voting, minimum sites, quality threshold and size limits | OQ-RF1, OQ-RF3 to OQ-RF5 | Nate |
+| P5 | Propose the datasets for both tracks | OQ5 | Mohsan |
+| P6 | Take the open questions to Distributive, including site-local data, and hold the privacy review | [Questions for Alex](questions-for-alex.md) | Theo |
+| P7 | Update the specs for Alex's 2026-11-25 answers on long-lived jobs and Remote results | A12, A18 | Theo |
+| P8 | Review the decision records for your track | [Decision records](../decisions/README.md) | Everyone |
+| P9 | Find round times from the November 17 DCP run before decision 0002 is accepted | OQ-LR3 | Lukas |
 
 ## Owners
 
 | Area | Owner(s) |
 |---|---|
-| Public API | TODO |
-| Hyperparameter validation | TODO |
-| Model output format | TODO |
+| Public API | Theo |
+| Hyperparameter validation | Lisa |
+| Model output format | Lisa |
 | DCP job design | TODO |
 | Worker setup script | TODO |
 | Result persistence | TODO |

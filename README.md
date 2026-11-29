@@ -84,9 +84,9 @@ Status values: `Skeleton` → `Draft` → `In review` → `Approved`. See `CONTR
 | `specs/shared/test-plan.md` | Everyone | Draft |
 | `specs/shared/dependencies.md` | Everyone | Skeleton |
 | `specs/shared/open-questions.md` | Everyone | Skeleton |
-| `specs/logistic-regression/summary.md` | Theo, TODO: second team member | Draft |
-| `specs/logistic-regression/implementation-plan.md` | Theo, TODO: second team member | Draft |
-| `specs/logistic-regression/test-plan.md` | Theo, TODO: second team member | In review |
+| `specs/logistic-regression/summary.md` | Theo (lead), Henrique, Lukas | Draft |
+| `specs/logistic-regression/implementation-plan.md` | Theo (lead), Henrique, Lukas | Draft |
+| `specs/logistic-regression/test-plan.md` | Theo (lead), Henrique, Lukas | In review |
 | `specs/random-forest/summary.md` | Nate, Mohsan, Ivan | Draft |
 | `specs/random-forest/implementation-plan.md` | Nate, Mohsan, Ivan | Draft |
 | `specs/random-forest/test-plan.md` | Nate, Mohsan, Ivan | Draft |
@@ -95,8 +95,9 @@ Status values: `Skeleton` → `Draft` → `In review` → `Approved`. See `CONTR
 
 | Area | Owners |
 |---|---|
-| Logistic regression (Newton-style training, FedAvg) | Theo, TODO: second team member |
+| Logistic regression (Newton-style training, FedAvg) | Theo (lead), Henrique, Lukas |
 | Random forest | Nate, Mohsan, Ivan |
+| Shared code and testing | Lisa |
 | Shared specs | Everyone |
 
 ## How to review specs

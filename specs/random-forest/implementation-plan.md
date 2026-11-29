@@ -326,6 +326,20 @@ The [shared failure handling](../shared/implementation-plan.md#failure-handling)
 
 **Saved batches.** A saved batch is reused under the shared [fingerprint rule](../shared/implementation-plan.md#result-persistence): the shared work-function version, schema, settings, seed, and input snapshot must match. A change at one site invalidates only its batch when the other sites’ fingerprints are unchanged. Rows and bootstrap indexes never appear in saved batches.
 
+## Work breakdown
+
+Owners were assigned at the 2026-11-29 team review. The shared tasks are in the
+[shared work breakdown](../shared/implementation-plan.md#work-breakdown).
+
+| # | Task | Requirement IDs | Depends on | Owner | Status |
+|---|---|---|---|---|---|
+| RF-A | `rf/hyperparameters`: settings validation | R2 | Shared S4 helps | Nate | Not started |
+| RF-B | `rf/workFunction`: data checks, seeded random numbers, bootstrap sampling, tree growth | R1, R6 | None | Ivan | Not started |
+| RF-C | `rf/model`: export, load, validation and prediction | R4, R5 | Shared S5 helps | Ivan | Not started |
+| RF-D | `rf/coordinator` and `rf/train` | R1, R3, R8, R9 | Shared S2, RF-B | Nate | Not started |
+| RF-E | Test fixtures and local tests RF-T1 to RF-T4 | R1, R2, R4, R5 | Grows with RF-A to RF-D | Mohsan | Not started |
+| RF-F | Quality, size and voting experiments, RF-T9 to RF-T11 | R1, R2, R3, R5 | RF-D, OQ5, OQ-RF4 | Mohsan | Not started |
+
 ## Dependencies
 
 Random forest adds no package dependencies beyond the [shared set](../shared/implementation-plan.md#dependencies).
