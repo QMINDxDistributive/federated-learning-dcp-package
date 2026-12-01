@@ -43,6 +43,22 @@ What was read comes from each project's README or package page via a web search 
 Also seen, not assessed: `machinelearn.js` (`toJSON` and `fromJSON` on its models, TypeScript),
 `forestjs` (random forest with arbitrary weak learners), `automl-js` (decision trees and gradient boosting).
 
+## What the JSON export contains
+
+Read from the published type definitions on 2026-11-30, not yet from a real export.
+
+- **`ml-random-forest`:** `toJSON()` returns `{ name: "RFClassifier", baseModel }`. `baseModel`
+  holds `estimators` (the individual decision trees), plus `nEstimators`, `maxFeatures`,
+  `replacement`, `seed`, `treeOptions`, `n` and **`indexes`**.
+- **Strip `indexes` before anything leaves a site.** It lists the bootstrap row indexes for each
+  tree, and the [privacy rule](implementation-plan.md#jobs-and-slice-contents) says bootstrap
+  indexes never appear in responses, saved batches, logs or exports. Return only the trees,
+  converted to our [node schema](implementation-plan.md#tree-json-schema).
+- **Per-tree layout is unknown.** The trees come from `ml-cart`, and their JSON shape is not in
+  the type file. Check that each node keeps the feature, threshold and leaf class we need.
+- **`decision-tree`:** `toJSON()` and `new RandomForest(json)` or `import()` exist, but the
+  README does not describe the JSON shape, so whether trees can be taken out one by one is unknown.
+
 ## Early read (not a decision)
 
 1. **`ml-random-forest`** looks like the best first candidate: MIT, JSON round trip, seedable,
