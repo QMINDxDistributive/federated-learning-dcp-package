@@ -347,18 +347,20 @@ Updated 2026-11-30 (supervisor meeting): the recommendation is to **use an exter
 training** instead of the hand-written tree growth, because subtle math errors are likely in
 a complex algorithm. The library must be composable: it can save and load trees as JSON so
 batches from different sites combine into one forest. Candidates, requirements and the spike
-checklist are in [library-candidates.md](library-candidates.md) (OQ-RF6). Weight save and load is
-not designed yet and needs investigation.
+checklist are in [library-candidates.md](library-candidates.md) (OQ-RF6). The leading option is
+**scikit-learn's `RandomForestClassifier` in a Python work function on DCP's Pyodide worktime**;
+Python in the site work function is acceptable (2026-11-30). Whether our coordinator can deploy
+such a job and read site data from it is open (A23).
 
 Until a library is chosen and approved:
 
 - **Inference (`model.js`):** none. Prediction needs only JSON and numeric comparisons (R5).
   This stays dependency-free whichever training option wins.
-- **Site training (`workFunction.js`):** undecided. The [training math](#training-math) above
-  is the fully specified hand-written fallback. A library must run inside the self-contained
-  work function (bundled or inlined), because the function cannot load packages on DCP workers.
-  If a library is adopted, its output is converted to the [tree schema](#tree-json-schema),
-  and the seeded generator, bootstrap and split sections become a description of the
-  fallback only.
+- **Site training:** undecided. With scikit-learn this becomes a Python work function that
+  converts each fitted tree to the [tree schema](#tree-json-schema) before returning it. A
+  JavaScript library would have to be bundled or inlined into `workFunction.js`, because the
+  function cannot load npm packages on DCP workers. The [training math](#training-math) above is
+  the fully specified hand-written fallback; once a library is adopted, the seeded generator,
+  bootstrap and split sections describe the fallback only.
 
 Any new training dependency needs a dependency table entry, approval, and a decision record ([policy](../shared/dependencies.md)).
