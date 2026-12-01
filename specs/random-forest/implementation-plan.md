@@ -4,8 +4,8 @@
 |---|---|
 | Owner | Nate, Mohsan, Ivan |
 | Status | Draft |
-| Last updated | 2026-11-29 |
-| Related | [Summary](summary.md), [test plan](test-plan.md), [shared plan](../shared/implementation-plan.md), [proposed decision 0005](../decisions/0005-rf-site-trained-trees.md) |
+| Last updated | 2026-11-30 |
+| Related | [Summary](summary.md), [library candidates](library-candidates.md), [test plan](test-plan.md), [shared plan](../shared/implementation-plan.md), [proposed decision 0005](../decisions/0005-rf-site-trained-trees.md) |
 
 > This plan covers only what is specific to random forest: the training maths, the
 > hyperparameters, what a site returns, how batches combine, and the forest payload. DCP job design,
@@ -339,12 +339,26 @@ Owners were assigned at the 2026-11-29 team review. The shared tasks are in the
 | RF-D | `rf/coordinator` and `rf/train` | R1, R3, R8, R9 | Shared S2, RF-B | Nate | Not started |
 | RF-E | Test fixtures and local tests RF-T1 to RF-T4 | R1, R2, R4, R5 | Grows with RF-A to RF-D | Mohsan | Not started |
 | RF-F | Quality, size and voting experiments, RF-T9 to RF-T11 | R1, R2, R3, R5 | RF-D, OQ5, OQ-RF4 | Mohsan | Not started |
+| RF-G | Library research and spike: pick an external random forest library with JSON tree export and import, or confirm the hand-written fallback ([candidates](library-candidates.md)). Only attempt in December if exam load allows | R1, R4, R5 | OQ-RF6 | Unassigned | Not started |
 
 ## Dependencies
 
-Random forest adds no package dependencies beyond the [shared set](../shared/implementation-plan.md#dependencies).
+Updated 2026-11-30 (supervisor meeting): the recommendation is to **use an external library for
+training** instead of the hand-written tree growth, because subtle math errors are likely in
+a complex algorithm. The library must be composable: it can save and load trees as JSON so
+batches from different sites combine into one forest. Candidates, requirements and the spike
+checklist are in [library-candidates.md](library-candidates.md) (OQ-RF6). Weight save and load is
+not designed yet and needs investigation.
+
+Until a library is chosen and approved:
 
 - **Inference (`model.js`):** none. Prediction needs only JSON and numeric comparisons (R5).
-- **Site training (`workFunction.js`):** none. Bootstrap sampling, Gini splits, and the seeded random number generator are hand-written, because the function cannot load packages on DCP workers.
+  This stays dependency-free whichever training option wins.
+- **Site training (`workFunction.js`):** undecided. The [training math](#training-math) above
+  is the fully specified hand-written fallback. A library must run inside the self-contained
+  work function (bundled or inlined), because the function cannot load packages on DCP workers.
+  If a library is adopted, its output is converted to the [tree schema](#tree-json-schema),
+  and the seeded generator, bootstrap and split sections become a description of the
+  fallback only.
 
 Any new training dependency needs a dependency table entry, approval, and a decision record ([policy](../shared/dependencies.md)).
