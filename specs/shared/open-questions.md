@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Everyone |
 | Status | Skeleton |
-| Last updated | 2026-11-29 |
+| Last updated | 2026-11-30 |
 
 Add anything unknown here instead of guessing. When a question is resolved, set its
 status to `Resolved` and link the decision record in `specs/decisions/`.
@@ -32,13 +32,14 @@ Questions that need an answer from Distributive are collected in
 | OQ14 | How does a user choose the model type, and do both tracks share one `train` entry point? Today `src/index.js` exports only the logistic regression `train`. | Shared / API | Shared plan merge | Everyone | Open | See [Public API](implementation-plan.md#public-api) |
 | OQ-LR1 | Binary logistic regression only, or also multiclass (softmax)? | Logistic regression | LR draft | Theo | Resolved | Binary only ([0003](../decisions/0003-lr-scope-site-rules-class-weights.md)) |
 | OQ-LR2 | Alex's outcome metrics include continuous scores (DAPSA, PASI). Does this track also need linear regression, or is that a separate track? | Logistic regression | Research summary | Theo | Resolved | Stretch goal after v0.1 ([0003](../decisions/0003-lr-scope-site-rules-class-weights.md)) |
-| OQ-LR3 | Default `method`: FedAvg first (2026-11-04 plan) or Newton-style? Decide after measuring round latency (test LR-E3). | Logistic regression | LR draft | Theo | Resolved | Newton-style, with an automatic switch to FedAvg by feature count added 2026-11-29 ([0002](../decisions/0002-newton-default-method.md); threshold in OQ-LR8) |
+| OQ-LR3 | Default `method`: FedAvg first (2026-11-04 plan) or Newton-style? Decide after measuring round latency (test LR-E3). | Logistic regression | LR draft | Theo | Resolved | Newton-style. `method` is a string, `"newton"` (default) or `"fedavg"`; the automatic switch added 2026-11-29 was dropped 2026-11-30 ([0002](../decisions/0002-newton-default-method.md)) |
 | OQ-LR4 | Minimum rows per site (`minSiteRows`), and should it scale with the number of features d (e.g. Newton requires n_k > d(d+1)/2)? | Logistic regression | LR draft | Theo | Resolved | `minSiteRows: "auto"` = max(50, numbers sent per round), plus `siteSizeCheck` ([0003](../decisions/0003-lr-scope-site-rules-class-weights.md)) |
 | OQ-LR5 | Is sharing a site's Hessian (Newton-style) acceptable for v0, given that it reveals more than coefficients? | Logistic regression / privacy | Research summary | Theo | Resolved | Yes for v0.1 public data; revisit before real patient data ([0003](../decisions/0003-lr-scope-site-rules-class-weights.md)). Alex, 2026-11-25: aggregate stats may be fine, so send them over the wire for now. DCP can see results unless Remote results is used. Privacy review with Alex planned for the week after 2026-11-25 (A18) |
 | OQ-LR6 | When a site is still missing after retries, should a Newton-style round proceed without it (result no longer equals pooled training) or wait/abort? | Logistic regression | LR draft | Theo | Resolved | Retry, then proceed with responders and mark the round partial ([0003](../decisions/0003-lr-scope-site-rules-class-weights.md)) |
 | OQ-LR7 | How is real hospital data harmonized before training: a shared data template, units, category coding, missing values? (Applies to both tracks. See [harmonization](implementation-plan.md#data-harmonization).) | Shared / data | Theo, 2026-11-14 | Theo | Open | |
-| OQ-LR8 | What feature count should switch `method: "auto"` from Newton to FedAvg (`maxNewtonFeatures`)? | Logistic regression | Team review 2026-11-29 | Theo | Open | See [method selection](../logistic-regression/implementation-plan.md#automatic-method-selection) |
+| OQ-LR8 | What feature count should switch `method: "auto"` from Newton to FedAvg (`maxNewtonFeatures`)? | Logistic regression | Team review 2026-11-29 | Theo | Resolved | Dropped 2026-11-30: no automatic switch. Users choose `"fedavg"` explicitly ([method selection](../logistic-regression/implementation-plan.md#method-selection)) |
 | OQ-RF1 | Should the first forest use site-trained trees and equal votes per tree with a fixed budget per site? When should site sample size affect a site's voting weight? | Random forest | RF draft | Nate | In discussion | [Proposed decision 0005](../decisions/0005-rf-site-trained-trees.md) |
 | OQ-RF3 | What minimum participation makes a partial forest usable? The shared policy is OQ10 and result storage is OQ11. This asks only for the random forest value (Proposed default: `minParticipants` = 2). | Random forest | RF draft | Nate | Open | |
 | OQ-RF4 | Which held-out dataset, baseline, and quality threshold are required for sign-off? See OQ5. | Random forest | RF draft | Nate | Open | |
 | OQ-RF5 | What tree settings and defaults fit the agreed runtime, result payload, and model size budgets? See OQ7. | Random forest | RF draft | Nate | Open | |
+| OQ15 | Does DCP's built-in update signal cover the 5-second site heartbeat and logging, so we do not need a custom channel? | DCP / shared | Supervisor meeting 2026-11-30 | Theo | Open | Check before building more of the custom heartbeat. See A22 in [questions-for-alex.md](questions-for-alex.md) |

@@ -200,9 +200,9 @@ Result schema and checks for row contents in remote DCP traffic are
 
 ## Method selection tests
 
-- [ ] LR-M1: `method: "auto"` picks Newton at `maxNewtonFeatures` features and FedAvg at one more. The model records the resolved method
-- [ ] LR-M2: An explicit `"newton"` or `"fedavg"` is never switched
-- [ ] LR-M3: With `"auto"`, a hyperparameter for the method not chosen is rejected before dispatch (LR-R3)
+- [ ] LR-M1: Omitting `method` runs Newton, and the model records `training.method: "newton"`
+- [ ] LR-M2: `"newton"` and `"fedavg"` are accepted. Any other string (including `"auto"`) is rejected before dispatch
+- [ ] LR-M3: A hyperparameter for the method not chosen is rejected before dispatch (LR-R3)
 
 ## Class weight tests
 

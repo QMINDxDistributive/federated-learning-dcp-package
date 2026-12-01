@@ -53,17 +53,19 @@ privacy is needed.
 
 ## Team review (2026-11-29)
 
-- Add an automatic switch from Newton to FedAvg based on the number of features
-  ([method selection](../logistic-regression/implementation-plan.md#automatic-method-selection)).
-  The threshold is open (OQ-LR8).
+- The review proposed an automatic switch from Newton to FedAvg based on the number of
+  features. **Dropped on 2026-11-30** (supervisor meeting): `method` stays a plain string
+  setting, `"newton"` (default) or `"fedavg"`, and users with many features choose FedAvg
+  themselves. Medical datasets usually have few features after preprocessing, which is why
+  Newton is the right default.
 - Do not accept this record until LR-E3 has recorded time per round for both methods. The
   [November 17 test record](0004-remote-data-on-site-laptops.md#end-to-end-test-2026-11-17)
   gives no round times, so check the run itself.
 
 ## Consequences
 
-- `method` defaults to `"auto"`, which picks Newton unless there are more features than
-  `maxNewtonFeatures` (see [Team review](#team-review-2026-11-29)). The default `l2` (1.0) is
+- `method` defaults to `"newton"`; `"fedavg"` is selected explicitly (see
+  [Team review](#team-review-2026-11-29)). The default `l2` (1.0) is
   already > 0, so the default configuration is valid for Newton.
 - LR-E3 (time per round) and LR-Q6 (rounds to converge) now **check** this choice instead of
   making it. Revisit if FedAvg turns out faster end to end, and before any real patient data

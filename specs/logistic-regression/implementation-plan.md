@@ -154,7 +154,7 @@ d counts the intercept. At 13 features (Fed-Heart-Disease, d = 14) the limit is 
 Newton and 50 for FedAvg. An integer overrides it. At 30 features (d = 31) the Newton limit
 is 529.
 
-The limit follows the resolved method ([method selection](#automatic-method-selection)).
+The limit follows the resolved method ([method selection](#method-selection)).
 When a site fails the Newton limit, the error also says that `method: "fedavg"` has a lower
 limit.
 
@@ -334,15 +334,14 @@ near the pooled optimum. Tests measure that gap.
 
 ### How hyperparameters differ between methods
 
-Defaults are **Agreed** ([0002](../decisions/0002-newton-default-method.md), [0003](../decisions/0003-lr-scope-site-rules-class-weights.md)), except `method`, `maxNewtonFeatures`, `learningRate` and
+Defaults are **Agreed** ([0002](../decisions/0002-newton-default-method.md), [0003](../decisions/0003-lr-scope-site-rules-class-weights.md)), except `learningRate` and
 `seed`, which are **Proposed** changes from the 2026-11-29 team review. The FedAvg defaults
 (`learningRate`, `localEpochs`, `batchSize`) are starting points, to be tuned once the first
 test runs are in.
 
 | Hyperparameter | Applies to | Default | Valid values | Notes |
 |---|---|---|---|---|
-| `method` | Both | `"auto"` ([0002](../decisions/0002-newton-default-method.md)) | `"auto"`, `"newton"`, `"fedavg"` | Selects the site step and coordinator update. See [Automatic method selection](#automatic-method-selection). Choose `"fedavg"` when stricter privacy is needed |
-| `maxNewtonFeatures` | `method: "auto"` | TODO (OQ-LR8) | integer ≥ 1 | Largest feature count for which `"auto"` picks Newton |
+| `method` | Both | `"newton"` ([0002](../decisions/0002-newton-default-method.md)) | `"newton"`, `"fedavg"` | Selects the site step and coordinator update. See [Method selection](#method-selection). Choose `"fedavg"` for high feature counts or when stricter privacy is needed |
 | `l2` | Both | 1.0 | Newton: > 0. FedAvg: ≥ 0 | Penalty on standardized coefficients, intercept excluded. Equals 1/C in scikit-learn |
 | `fitIntercept` | Both | `true` | boolean | |
 | `standardize` | Both | `true` | boolean | If `false`, round 0 still runs for validation, but μ = 0 and σ = 1 |
@@ -369,8 +368,7 @@ Rules:
 - The [shared validation rules](../shared/implementation-plan.md#hyperparameter-validation) apply:
   checked on the coordinator before any job is deployed, unknown keys are an error, and a
   hyperparameter for the other method (e.g. `learningRate` with `method: "newton"`) is an error
-  (LR-R3). With `"auto"`, this rule applies to the
-  [resolved method](#automatic-method-selection).
+  (LR-R3).
 - Same name, same meaning: `l2` and `tolerance` mean the same thing in both methods
   because both optimize the same objective.
 
@@ -382,25 +380,22 @@ and 1.0 converged in 29 to 65
 ([Henrique's feedback](../feedback/henrique-logistic-regression.md)). Confirm on real data
 once FedAvg is built.
 
-#### Automatic method selection
+#### Method selection
 
-**Proposed** (2026-11-29 team review). With `method: "auto"`, the coordinator picks the method
-before any job is deployed, from the number of features in the site metadata:
+Updated 2026-11-30 (supervisor meeting). `method` is a string setting with two values,
+`"newton"` and `"fedavg"`, and it defaults to `"newton"`. The automatic switch from Newton to
+FedAvg by feature count (2026-11-29 team review) is **dropped**, so there is no `"auto"` value
+and no `maxNewtonFeatures` setting.
 
-- at most `maxNewtonFeatures` features: Newton;
-- more than `maxNewtonFeatures` features: FedAvg.
-
-TODO (OQ-LR8): choose the default `maxNewtonFeatures`. `"auto"` cannot ship until it is set.
-For scale, Newton needs 121 rows per site at 13 features and 529 at 30
-([site size rule](#site-size-rule)).
-
-- An explicit `"newton"` or `"fedavg"` is never switched.
-- The resolved method decides which hyperparameters are allowed, whether `l2` must be above
-  0, and the `maxRounds` and `minSiteRows` defaults.
-- The model records the resolved method in `training.method` and
-  `training.hyperparameters`.
-- The switch uses the feature count only. A site that is too small is still handled by
-  `siteSizeCheck`.
+- Newton is the default because medical datasets usually have few features after
+  preprocessing, so the d × d system and the Hessian payload stay small. Newton needs 121 rows
+  per site at 13 features and 529 at 30 ([site size rule](#site-size-rule)).
+- A user with many features (for example the 292-feature PsA lipidomics set) chooses
+  `"fedavg"` explicitly. The user docs say so, and the Newton `minSiteRows` error already
+  points to `method: "fedavg"` (see [site size rule](#site-size-rule)).
+- The method decides which hyperparameters are allowed, whether `l2` must be above 0, and
+  the `maxRounds` and `minSiteRows` defaults.
+- The model records the method in `training.method` and `training.hyperparameters`.
 
 ## Model output format
 
@@ -533,7 +528,7 @@ persistence mechanics, worker script, remote data loader) are in the
 | 2 | Reference fixtures (centralized fits) for tests | Both | LR-R1 | v0.1 | Lukas | Prototype (`test/fixtures/`) |
 | 3 | **Work function:** `siteStats`, `newtonSiteStep`, `fedavgSiteStep` (with class weights), `stage` dispatch, seeded mini-batches, divergence error | Both | R1, R6 | v0.1 | Lukas (Newton), Henrique (FedAvg) | Prototype (Newton only) |
 | 4 | **Aggregation:** stats → μ, σ, N, class weights and site validation (incl. site size rule and site shift check); `newtonUpdate` with damping; `fedavgUpdate`; convergence check | Both | R1, LR-R1 | v0.1 | Lukas (Newton), Henrique (FedAvg) | Prototype (Newton only) |
-| 5 | `lr/hyperparameters`: defaults (incl. `classWeight`, `minSiteRows: "auto"`, `siteSizeCheck`, `seed`), automatic method selection, validation, cross-method rejection | Both | R2, LR-R3 | v0.1 | Lukas | Prototype |
+| 5 | `lr/hyperparameters`: defaults (incl. `classWeight`, `minSiteRows: "auto"`, `siteSizeCheck`, `seed`), `method` string (`"newton"` default), validation, cross-method rejection | Both | R2, LR-R3 | v0.1 | Lukas | Prototype |
 | 6 | Unstandardize, export, `predictProba` | Both | R4, R5, LR-R2 | v0.1 | Lukas | Prototype |
 | 7 | Per-method partial-participation rules (Newton partial round, FedAvg average), on shared S6 | Both | R8 | With shared S3 | Unassigned | Not started |
 | 8 | Per-round checkpoint and resume (LR fields), on shared S7 | Both | R9 | With shared S3; may move to v0.2 | Unassigned | Not started |
